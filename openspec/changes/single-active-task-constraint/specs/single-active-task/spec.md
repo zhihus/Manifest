@@ -52,8 +52,23 @@ The project MUST have one Main Orchestrator as the sole Todoing API client
 and lock-token custodian. Role agents MUST NOT call Todoing or receive lock
 tokens. This permits centralized dispatch and task-state reconciliation.
 
+#### Scenario: Role agents do not call Todoing
+
+- **GIVEN** a project has one Main Orchestrator
+- **WHEN** a role agent executes an assigned task
+- **THEN** it MUST NOT call Todoing APIs
+- **AND** it MUST NOT receive or manage a task lock token
+
 ### Requirement: Explicit enforcement boundary
 
 Manifest MUST describe this as an Orchestrator policy check, not an atomic
 project-wide mutex. It MUST NOT claim that per-task Todoing locks prevent
 independent direct API clients from bypassing the Orchestrator.
+
+#### Scenario: Direct API client bypasses Manifest
+
+- **GIVEN** an independent client calls Todoing directly
+- **WHEN** the Main Orchestrator checks the configured active-task limit
+- **THEN** Manifest MUST NOT claim that the direct client is technically blocked
+- **AND** it MUST state that the single-active-task guarantee depends on the
+  sole-Orchestrator API-ownership rule.
