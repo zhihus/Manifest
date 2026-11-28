@@ -369,8 +369,8 @@ separate Todoing tasks:
 
 ### Project-wide concurrency guard before dispatch
 
-When `workflow.single_active_task.enabled: true`, before every execution
-dispatch the Main Orchestrator must reconcile the complete project task set:
+When `workflow.single_active_task.enabled: true`, before dispatching each new,
+distinct Todoing task, the Main Orchestrator must reconcile the project task set:
 
 1. Call `store.info` and read `task_count`.
 2. Call `task.list` with `archive_state: "all"` and no `limit`.
@@ -385,6 +385,10 @@ dispatch the Main Orchestrator must reconcile the complete project task set:
    `in_progress`, `review`, or `verified` with no terminal outcome. If one
    exists, do not acquire a lock or move the new task to `in_progress`;
    report the blocking task.
+
+This check applies only when starting a different Todoing task. Role handoffs
+and stage transitions within the already active task remain allowed and do not
+consume another slot.
 
 `store.info.task_count` includes archived records, so the list must use
 `archive_state: "all"`. This check relies on the rule that the Main
