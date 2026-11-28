@@ -8,6 +8,7 @@ new_repo "$TMP/fresh"; run "$TMP/fresh" >"$TMP/fresh.out"
 for f in .manifest/manifest.yaml .manifest/manifest.yaml.checksum; do [[ -f "$TMP/fresh/$f" ]] || { echo "FAIL fresh missing $f"; fails=$((fails+1)); }; done
 grep -A1 '^  todoing:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL Todoing default"; fails=$((fails+1)); }
 grep -A1 '^  openspec:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL OpenSpec default"; fails=$((fails+1)); }
+grep -A2 '^  single_active_task:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL single-active-task default"; fails=$((fails+1)); }
 before_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manifest/manifest.yaml.checksum")
 run "$TMP/fresh" >"$TMP/fresh-rerun.out"
 after_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manifest/manifest.yaml.checksum")
@@ -17,6 +18,17 @@ for id in agents llm-navigation versioning releases logging code-rules test-rule
 done
 for f in AGENTS.md llms.txt VERSIONING.md RELEASES.md LOG_RULES.md CODE_RULES.md TEST_RULES.md COMMIT_RULES.md VERSION .llmignore openspec/config.yaml; do [[ ! -e "$TMP/fresh/$f" ]] || { echo "FAIL unexpected optional file $f"; fails=$((fails+1)); }; done
 grep -q '^temp/$' "$TMP/fresh/.gitignore" || { echo "FAIL temp ignore"; fails=$((fails+1)); }
+# A present single-active-task setting must be boolean.
+new_repo "$TMP/invalid-workflow-switch"
+run "$TMP/invalid-workflow-switch" >"$TMP/invalid-workflow-switch.out"
+sed -i '/^  single_active_task:/{n;s/enabled: false/enabled: invalid;}' "$TMP/invalid-workflow-switch/.manifest/manifest.yaml"
+printf 'sha256sum:%s\n' "$(sha256sum "$TMP/invalid-workflow-switch/.manifest/manifest.yaml" | awk '{print $1}')" >"$TMP/invalid-workflow-switch/.manifest/manifest.yaml.checksum"
+if run "$TMP/invalid-workflow-switch" >"$TMP/invalid-workflow-switch-check.out" 2>&1; then
+ echo "FAIL invalid single-active-task value accepted"; fails=$((fails+1))
+else
+ grep -q 'CONFIG_INVALID: workflow.single_active_task.enabled' "$TMP/invalid-workflow-switch-check.out" || { echo "FAIL invalid single-active-task diagnostic"; fails=$((fails+1)); }
+fi
+
 # Exercise every independent Todoing/OpenSpec component combination in isolated Git projects.
 new_repo "$TMP/both"
 run "$TMP/both" --todoing enabled --openspec enabled >"$TMP/both.out"
