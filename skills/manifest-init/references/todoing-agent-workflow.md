@@ -130,7 +130,7 @@ When absent, it is equivalent to `false`; when present, it must be boolean.
   the only Todoing API client and lock-token custodian.
 - Creating a task in `backlog` or moving it to `ready` is preparation, not
   execution.
-- Before dispatch in enabled mode, reconcile the project task inventory using
+- Before dispatching a new, distinct task in enabled mode, reconcile the project task inventory using
   `store.info`, `task.list(archive_state="all")`, and session-owned lock
   records. Require
   `task_count = visible_task_count + known_session_owned_lock_count`.
@@ -138,7 +138,8 @@ When absent, it is equivalent to `false`; when present, it must be boolean.
   the equation does not hold, stop: an unknown lock or concurrent store change
   makes the global limit unverifiable. Never infer that a hidden task is absent.
 - If another active task exists, do not acquire a new lock or move another task
-  to `in_progress`; report the blocking task.
+  to `in_progress`; report the blocking task. Role-agent handoffs within the
+  already active task remain allowed under that task's existing lock.
 - This is an Orchestrator policy guard, not an atomic Todoing project mutex.
   It relies on one Main Orchestrator being the sole Todoing API client.
   Direct API clients that bypass Manifest are not technically blocked.
