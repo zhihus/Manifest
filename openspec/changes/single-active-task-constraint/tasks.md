@@ -22,7 +22,7 @@
 
 ## 4. Verification
 
-- [ ] Run installer tests and verify generated config/checksum.
-- [ ] Verify backward compatibility for existing config without the key.
-- [ ] Search for remaining unconditional project-wide parallel-execution bans.
-- [ ] Validate the OpenSpec change and all config examples.
+- [x] Run installer tests and verify generated config/checksum.
+- [x] Verify backward compatibility for existing config without the key.
+- [x] Search for remaining unconditional project-wide parallel-execution bans.
+- [x] Validate the OpenSpec change and all config examples.
