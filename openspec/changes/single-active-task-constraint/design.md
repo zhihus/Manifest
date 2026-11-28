@@ -1,33 +1,80 @@
-# Design: single-active-task-constraint
+# Design: configurable single-active-task policy
 
-## Decisions
+## Configuration
 
-1. The rule is a normative constraint on the Main Orchestrator's dispatch
-   behavior, not a technical enforcement inside Todoing. Todoing locks are
-   per-task; they do not prevent a second task from being started. The
-   constraint is therefore procedural and documented in the agent workflow
-   reference and the onboarding/runbook documents.
-2. "Active task" means a task whose current status is `in_progress`, `review`,
-   or `verified`. These are the non-terminal, already-started states. A task in
-   `backlog` or `ready` is not active; a task with outcome `completed` or
-   `cancelled` is not active.
-3. The agent MUST NOT start executing a second task while an active task exists.
-   "Start executing" means acquiring the lock and moving the task to
-   `in_progress` (or any later execution state). Creating a task in `backlog` or
-   moving it to `ready` is allowed and does not count as starting execution.
-4. The only exception is an explicit user instruction. A request to discuss,
-   analyze, draft, or prepare is not such an instruction.
-5. The rule applies regardless of who initiated the task and by what method:
-   user, agent, subagent, CLI, JSON API, or any other invocation path.
-   `actor_id` is attribution, not authentication, so the rule is not scoped to
-   a particular actor.
-6. When the constraint blocks a new task, the agent MUST report the block and
-   the active task it conflicts with, and wait for the user's decision. It MUST
-   NOT silently drop or reorder the request.
+Optional key in `.manifest/manifest.yaml`:
 
-## Scope boundary
+```yaml
+workflow:
+  single_active_task:
+    enabled: true
+```
 
-Manifest is a documentation-led framework. The Main Orchestrator is the Main
-Agent, not a new executable service. The rule is implemented as text in the
-normative documents; no binary, API, or store change is made. The rule does not
-change the Todoing status graph, lock semantics, or review cycle.
+- Missing key is equivalent to `false`.
+- When present, only boolean values are valid.
+- `true`: one active Todoing task across the entire connected project.
+- `false`: no project-wide active-task cap.
+
+Newly initialized projects explicitly receive `enabled: false`. Existing
+configurations without the key are not rewritten or migrated.
+
+## Scope and concurrency model
+
+The setting controls the number of independent tasks that may be active
+project-wide; it does not limit the number of role agents assigned to one
+task. Keep exactly one Main Orchestrator per project. It is the only Todoing
+API client and lock-token custodian. When the cap is disabled, that
+Orchestrator may dispatch multiple independent task workflows to role agents
+concurrently. Each parallel task must use an isolated worktree; a worktree
+must never have overlapping writers. Stages within an individual task retain
+their defined order.
+
+Active tasks have status `in_progress`, `review`, or `verified` and no
+terminal outcome. `backlog` and `ready` are not active. Outcomes
+`completed` and `cancelled` are terminal. Creating or preparing a task
+does not consume an active-task slot.
+
+## Pre-dispatch inventory reconciliation
+
+Todoing API v1 provides:
+
+- `store.info` returns `task_count`, counting all task rows.
+- `task.list` supports `archive_state: "all"`, returning all non-locked
+  tasks including archived tasks.
+- `task.list` omits every task locked by another client, without returning
+  even its ID.
+- The Main Orchestrator can read tasks whose locks it owns through
+  `task.get` with the corresponding lock token.
+
+When the cap is enabled, before each dispatch:
+
+1. Call `store.info` and obtain `task_count`.
+2. Call `task.list` with `archive_state: "all"` and no limit.
+3. Count currently active locks owned by this Main Orchestrator session.
+   Read each such task through `task.get` with its token.
+4. Require:
+   `task_count = visible_task_count + session_owned_locked_task_count`.
+   If not, stop. The difference indicates an unknown lock, concurrent store
+   mutation, or stale orchestration state; the current API cannot safely
+   determine the hidden task's status.
+5. Inspect all visible and session-owned tasks. If any is active, block the
+   new dispatch and report the task.
+
+This check is valid under the sole-API-client rule: role agents never call
+Todoing, and only the Main Orchestrator creates or changes tasks and locks.
+The separate API calls are not a database snapshot; direct concurrent clients
+could race the check. Therefore this remains a procedural guard, not an
+atomic project-wide mutex. If the sole-client authority boundary is violated,
+Manifest cannot guarantee the cap.
+
+## Disabled mode
+
+When the setting is false or absent, independent tasks may be dispatched
+concurrently to multiple role agents. Each task retains its own lock, lifecycle,
+review, dependency checks, and recovery. Separate worktrees are mandatory for
+parallel task writers; a shared worktree remains single-writer.
+
+## Compatibility
+
+No Todoing binary, API, or store migration is required. Existing task data,
+task-local locks, status graph, and Review semantics remain unchanged.

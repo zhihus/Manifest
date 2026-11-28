@@ -1,34 +1,42 @@
-# Introduce a single-active-task constraint for the agent
+# Make the single-active-task policy configurable
 
 ## Why
 
-The Manifest agent workflow currently has no normative rule that limits the
-agent to one active task at a time. The Main Orchestrator can start executing a
-second task while a first task is still in progress (not completed and not
-canceled). This violates the lock-custody and review model, which assumes a
-single task is being driven through `in_progress → review → verified →
-completed` at a time, and it makes task history and lock fencing ambiguous when
-two tasks interleave.
+A fixed one-active-task rule prevents independent agents from working on
+separate tasks. Some projects and sessions require strict serial execution;
+others benefit from parallel execution.
 
 ## What Changes
 
-- Add a normative rule: the agent MUST NOT start executing another task while
-  the current task is active (not completed and not canceled).
-- Define "active" as a task whose status is `in_progress`, `review`, or
-  `verified` — that is, a task that has been started but has not reached a
-  terminal outcome of `completed` or `cancelled`.
-- Allow an exception only on explicit user instruction.
-- Make the rule apply regardless of who initiated the task (user, agent, or
-  subagent) and by what method (CLI, JSON API, or any other invocation).
-- Document the rule in the Todoing agent workflow reference, the connected-agent
-  onboarding guide, and the workflow runbook (Russian authoritative edition
-  first, then the English translation).
+- Add optional boolean configuration key
+  `workflow.single_active_task.enabled` to `.manifest/manifest.yaml`.
+- Treat an absent key as `false` for backward compatibility.
+- When `true`, enforce at most one active task project-wide.
+- When `false` or absent, permit concurrent independent tasks and multiple
+  role agents.
+- Keep one Main Orchestrator per project as the sole Todoing API client.
+- Define a fail-closed pre-dispatch inventory check using `store.info`,
+  `task.list(archive_state="all")`, and session-owned lock records.
+- Remove unconditional prohibitions on parallel execution.
+- Preserve task-local locks, review, lifecycle, dependency rules, and
+  single-writer-per-worktree safety.
 
-## Impact
+## Compatibility
 
-- Affects `skills/manifest-init/references/todoing-agent-workflow.md`,
-  `workflow/connected-agent-onboarding.ru.md` / `.en.md`, and
-  `workflow/README.ru.md` / `.en.md`.
-- No Todoing binary, API, or store behavior changes. The rule is a procedural
-  constraint on the Main Orchestrator, not a technical enforcement in Todoing.
-- Existing tasks and stores are not migrated or rewritten.
+Newly initialized projects receive the key with value `false`. Existing
+configurations without the key remain valid and behave as `false`; no
+automatic migration or rewrite is performed. If present, the value must be
+boolean and the installer validates it.
+
+## Enforcement boundary
+
+The Main Orchestrator checks the policy before dispatch. Todoing hides tasks
+locked by another owner from `task.list`, but `store.info.task_count`
+includes every task, including archived records. Comparing that count with
+the visible all-archive task list plus the Orchestrator's own known locked
+tasks detects unknown locks or concurrent store changes and fails closed.
+
+This is not an atomic project-wide mutex. It relies on one Main Orchestrator
+being the sole Todoing API client for the project. Direct API clients that
+bypass Manifest are outside this procedural boundary and are not technically
+blocked.

@@ -1,54 +1,59 @@
-# single-active-task Specification
+# Configurable single-active-task policy
 
 ## Purpose
 
-Define the single-active-task constraint for the Manifest Main Orchestrator:
-the agent drives at most one task through execution at a time, and starts a new
-task only when no task is active or on explicit user instruction.
+Define the optional Manifest policy controlling concurrency between
+independent Todoing tasks.
 
 ## ADDED Requirements
 
-### Requirement: Single active task constraint
+### Requirement: Optional project-wide active-task limit
 
-The Main Orchestrator MUST NOT start executing another task while a current
-task is active. An active task is one whose status is `in_progress`, `review`,
-or `verified` — that is, a task that has been started but has not reached a
-terminal outcome of `completed` or `cancelled`. Starting a second task is
-permitted only after the active task reaches `completed` or `cancelled`, or on
-explicit user instruction.
+Manifest MUST support the optional boolean configuration key
+`workflow.single_active_task.enabled` in `.manifest/manifest.yaml`.
+When absent, it MUST be treated as `false`. Newly initialized projects MUST
+write the key explicitly as `false`.
 
-#### Scenario: Second task blocked while first is in progress
+#### Scenario: Limit enabled
 
-- **WHEN** a task is in `in_progress` and the agent is asked to start another task
-- **THEN** the agent MUST NOT acquire a lock or move the second task to `in_progress`
-- **AND** the agent reports the active task that blocks the new one and waits for the user
+- **GIVEN** `workflow.single_active_task.enabled: true`
+- **WHEN** the Main Orchestrator is about to dispatch a task
+- **THEN** it MUST reconcile the project task inventory before dispatch
+- **AND** it MUST NOT start the task if another task is active
+- **AND** active statuses are `in_progress`, `review`, or `verified` with no terminal outcome
+- **AND** it reports the blocking task
 
-#### Scenario: New task allowed after completion
+#### Scenario: Limit disabled
 
-- **WHEN** the current task reaches `completed` or `cancelled`
-- **THEN** the agent MAY start executing a new task
+- **GIVEN** the key is `false` or absent
+- **WHEN** independent tasks are ready for execution
+- **THEN** the Main Orchestrator MAY dispatch them concurrently
+- **AND** it MAY assign them to different role agents
+- **AND** each task MUST retain its own lock and lifecycle
+- **AND** parallel task writers MUST use separate worktrees
 
-#### Scenario: Creating or preparing a task is not execution
+#### Scenario: Unknown locked task or inconsistent inventory
 
-- **WHEN** an active task exists and the agent creates a new task in `backlog` or moves it to `ready`
-- **THEN** this is allowed and does not violate the constraint
-- **AND** the agent still MUST NOT move the new task to `in_progress` until the active task is terminal
+- **GIVEN** the limit is enabled
+- **WHEN** `store.info.task_count` does not equal the visible all-archive task count plus session-owned locked task count
+- **THEN** the Main Orchestrator MUST stop dispatch
+- **AND** report that it cannot verify the project-wide limit
 
-#### Scenario: Explicit user exception
+#### Scenario: Task preparation is not execution
 
-- **WHEN** an active task exists and the user explicitly instructs the agent to start another task
-- **THEN** the agent MAY start the second task
-- **AND** a request to discuss, analyze, draft, or prepare is NOT such an instruction
+- **GIVEN** the limit is enabled and another task is active
+- **WHEN** the Orchestrator creates a task in `backlog` or moves it to `ready`
+- **THEN** this preparation is allowed
+- **AND** it MUST NOT move the prepared task to `in_progress`
 
-### Requirement: Method- and actor-independent
+### Requirement: One Main Orchestrator per project
 
-The single-active-task constraint MUST apply regardless of who initiated the
-task and by what method. It is not scoped to a particular actor, CLI command,
-JSON API operation, or invocation path.
+The project MUST have one Main Orchestrator as the sole Todoing API client
+and lock-token custodian. Role agents MUST NOT call Todoing or receive lock
+tokens. This permits centralized dispatch and task-state reconciliation.
 
-#### Scenario: Rule holds for any initiator and method
+### Requirement: Explicit enforcement boundary
 
-- **WHEN** a second task is requested by a user, an agent, a subagent, or via any CLI or API path
-- **AND** an active task exists
-- **THEN** the constraint applies the same way
-- **AND** `actor_id` is treated as attribution, not as an exemption
+Manifest MUST describe this as an Orchestrator policy check, not an atomic
+project-wide mutex. It MUST NOT claim that per-task Todoing locks prevent
+independent direct API clients from bypassing the Orchestrator.
