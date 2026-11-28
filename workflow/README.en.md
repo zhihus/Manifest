@@ -3,16 +3,17 @@
 # Metadata
 > **Status: active**  
 > **Type: document**  
-> **Version: 1.1.2**  
-> **Updated: 2026-11-27**  
+> **Version: 1.1.3**  
+> **Updated: 2026-11-28**  
 
 # Description
 Process for working with LLM agents on the OpenSpec pipeline; task
 rules live in `openspec-rules.md`.
 
-Sequential execution is a Manifest rule: agents run one at a time,
-no parallel dispatch (analysis, implementation, verification alike);
-one global task per project at a time.
+Parallelism between independent tasks is controlled by the optional
+`workflow.single_active_task.enabled` setting: `true` limits the project to
+one active task; `false` or an absent key permits concurrent independent
+tasks. Stages within each task still run in their defined order.
 
 ## 0. Workflow Configuration and Switches
 
@@ -30,6 +31,7 @@ For `format_version: 1`, the following independent switches apply:
 |---|---:|---|
 | `components.todoing.enabled` | `true` | Use Todoing API, tasks, history, and locks |
 | `components.openspec.enabled` | `false` | Use OpenSpec changes and permanent specifications |
+| `workflow.single_active_task.enabled` | `false` (optional key) | When `true`, allow at most one active task project-wide; when `false` or absent, allow concurrent independent tasks |
 | `checks.workflow_preflight.enabled` | `false` | Run workflow Preflight |
 | `checks.git_hooks.enabled` | `false` | Install/run Manifest Git hooks |
 | `checks.git_checks.enabled` | `false` | Run additional Manifest Git checks |
@@ -37,6 +39,8 @@ For `format_version: 1`, the following independent switches apply:
 | `checks.tests.enabled` | `false` | Run tests |
 | `checks.review_gate.enabled` | `false` | Run the separate Review/verify gate |
 | `checks.additional_gates.enabled` | `false` | Run other optional control mechanisms |
+
+The optional `workflow.single_active_task.enabled` key defaults to `false` when absent; if present, it must be boolean. When `true`, before every dispatch the Orchestrator performs the project-wide Todoing reconciliation in §6.2.
 
 The Orchestrator checks the corresponding flag immediately before each stage.
 When it is `false`, the stage, command, hook, or subagent is not launched;
@@ -161,8 +165,9 @@ reading). The Implementer role is performed by a **Documenter** — a
 separate agent whose only job is to produce the document per
 `spec.md` + `design.md`, marked `doc-only` in `tasks.md`. If a change
 contains both code and docs, the Documenter runs as a separate
-session like the other agents — sequentially; parallel dispatch is
-forbidden. Review still happens (step 6) — a
+session like the other agents. Stages within one task remain sequential;
+independent tasks may run concurrently when `workflow.single_active_task.enabled`
+is false or absent and each task has a separate worktree. Review still happens (step 6) — a
 semantic check: completeness, consistency, no requirements absent
 from the spec.
 
@@ -353,16 +358,14 @@ separate Todoing tasks:
 - Do not dispatch implementation, acquire a lock, or move the task to `in_progress` before approval.
 - Manage dependencies with `task.dependency.add`, `task.dependency.remove`, and `task.dependency.list`. Before dispatch, verify that every prerequisite task has outcome `completed`. If a dependency is locked or its state cannot be verified, do not start work. Todoing stores dependency edges and prevents cycles; Manifest decides readiness.
 - `actor_id` is attribution, not authentication. The Orchestrator sends every request; for a Review, set the envelope actor ID to the stable identity of the Reviewer role/session.
-- Single active task: the Orchestrator MUST NOT start executing another task
-  while the current task is active (`in_progress`, `review`, or `verified`). A
-  task in `backlog` or `ready` and a task with outcome `completed` or
-  `cancelled` are not active. "Start executing" means acquiring the lock and
-  moving the task to `in_progress` (or later); creating a task in `backlog` or
-  moving it to `ready` is not starting execution and is allowed. The only
-  exception is an explicit user instruction. The rule applies regardless of the
-  initiator and method (user, agent, subagent, CLI, JSON API); `actor_id` is
-  attribution, not an exemption. On a block, report the active task and wait
-  for the user's decision.
+- The project-wide active-task cap is controlled by the optional
+  `workflow.single_active_task.enabled` key. When `true`, at most one task
+  across the project may be active; when `false` or absent, independent tasks
+  may execute concurrently through multiple agents. Active statuses are
+  `in_progress`, `review`, and `verified` without a terminal outcome;
+  `backlog`/`ready` are not active, and `completed`/`cancelled` are terminal.
+  Creating a task or moving it to `ready` is not execution. An explicit user
+  request does not bypass an enabled cap.
 
 ### 6.2.1. Todoing-only mode (OpenSpec disabled)
 
@@ -410,9 +413,42 @@ tasks; OpenSpec is not a required dependency.
    OpenSpec archive. After an interruption, reconcile Todoing and Git before
    retrying any operation.
 
-`task.list` omits tasks locked by another owner. Manifest permits only one
-active global task and one Main Orchestrator per project; parallel
-Orchestrators are not used.
+### Project-wide concurrency guard before dispatch
+
+When `workflow.single_active_task.enabled: true`, before every execution
+dispatch the Main Orchestrator must reconcile the complete project task set:
+
+1. Call `store.info` and read `task_count`.
+2. Call `task.list` with `archive_state: "all"` and no `limit`.
+   The API omits every task with an active lock, including its ID.
+3. Reconcile `task_count - visible_tasks.length` with the number of active
+   locks owned by the current Main Orchestrator session. Read each such task
+   through `task.get` using its own lock token.
+4. If the difference does not equal the known session-owned lock count
+   (unknown lock, concurrent store mutation, or state mismatch), stop dispatch
+   and report that the project-wide limit cannot be verified.
+5. Inspect visible and session-owned tasks for active states: status
+   `in_progress`, `review`, or `verified` with no terminal outcome. If one
+   exists, do not acquire a lock or move the new task to `in_progress`;
+   report the blocking task.
+
+`store.info.task_count` includes archived records, so the list must use
+`archive_state: "all"`. This check relies on the rule that the Main
+Orchestrator is the project's sole Todoing API client and task dispatcher.
+Todoing has no atomic project-wide mutex; direct API calls that bypass the
+Orchestrator are not technically blocked.
+
+When `workflow.single_active_task.enabled` is `false` or absent, the
+global cap does not apply. Independent tasks may run concurrently through
+multiple role agents. There is still one Main Orchestrator per project, which
+centrally manages Todoing. Use separate worktrees for parallel tasks; allow
+only one writer in a given worktree. Stages within each individual task still
+follow its defined workflow order.
+
+
+`task.list` omits tasks locked by another owner. Keep one Main Orchestrator
+per project; multiple role agents may execute separate tasks concurrently
+only when the global limit is disabled or absent.
 
 ### 6.3. Lock custody and execution
 

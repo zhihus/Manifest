@@ -3,7 +3,7 @@
 # Metadata
 > **Status: draft**  
 > **Type: document**  
-> **Version: 1.1.0**  
+> **Version: 1.1.1**  
 > **Updated: 2026-11-28**
 
 # Description
@@ -14,7 +14,9 @@ Temporary context until Manifest attaches generated role/process guidance.
 The Main Orchestrator must:
 1. Read consumer AGENTS.md and check .llmignore access rules.
 2. Validate .manifest/manifest.yaml, checksum, format_version, and switches
-   against the installed Manifest schema.
+   against the installed Manifest schema. The optional
+   `workflow.single_active_task.enabled` defaults to `false`; when present,
+   it must be boolean.
 3. Check OpenSpec/Todoing switches. OpenSpec must be enabled by default for
    every new consumer connection; disable it only on the user's explicit
    decision. If OpenSpec is unavailable or the schema does not support enabling
@@ -89,16 +91,14 @@ lock tokens.
   independent Review.
 - `verified → completed` requires final checks and required OpenSpec/Git actions.
 - Cancellation requires the user's decision. Archive does not replace status.
-- Single active task: the Orchestrator MUST NOT start executing another task
-  while the current task is active (`in_progress`, `review`, or `verified`). A
-  task in `backlog` or `ready` and a task with outcome `completed` or
-  `cancelled` are not active. "Start executing" means acquiring the lock and
-  moving the task to `in_progress` (or later); creating a task in `backlog` or
-  moving it to `ready` is not starting execution and is allowed. The only
-  exception is an explicit user instruction. The rule applies regardless of the
-  initiator and method (user, agent, subagent, CLI, JSON API); `actor_id` is
-  attribution, not an exemption. On a block, report the active task and wait
-  for the user's decision.
+- The project-wide active-task cap is controlled by the optional
+  `workflow.single_active_task.enabled` key. When `true`, at most one task
+  across the project may be active; when `false` or absent, independent tasks
+  may execute concurrently through multiple agents. Active statuses are
+  `in_progress`, `review`, and `verified` without a terminal outcome;
+  `backlog`/`ready` are not active, and `completed`/`cancelled` are terminal.
+  Creating a task or moving it to `ready` is not execution. An explicit user
+  request does not bypass an enabled cap.
 
 Detailed API, lock/heartbeat/fencing/recovery, Review records, final commit, and
 partial-failure procedures: §§6.2–6.6 of `workflow/README.en.md` and
@@ -113,12 +113,17 @@ Authority is procedural: Todoing does not authenticate the user or prove consent
 Orchestrator restores state → clarifies requirements → Analyst prepares
 proposal/spec → Architect prepares design if needed → Planner writes tasks.md
 → Orchestrator validates artifacts and creates/reuses the backlog task
-→ user authorizes ready → Orchestrator approves baseline and dispatches roles
-sequentially → independent Review → fixes if needed → final OpenSpec/Todoing/Git
-reconciliation → report with links, Review, checks, and final SHA.
+→ user authorizes ready → Orchestrator approves baseline and dispatches roles sequentially within each
+task → independent Review → fixes if needed → final OpenSpec/Todoing/Git
+reconciliation → report with links, Review, checks, and final SHA. Independent
+tasks may overlap when the global cap is disabled or absent; use separate
+worktrees and retain one Main Orchestrator per project.
 
-Parallel executors in one project are prohibited by the current workflow.
-Use the OpenSpec doc-only path for documentation changes.
+Parallel execution of independent tasks is permitted when
+`workflow.single_active_task.enabled` is false or absent. The Main Orchestrator
+remains the only Todoing API client. Use separate worktrees for parallel tasks;
+never allow concurrent writers in one worktree. Use the OpenSpec doc-only path
+for documentation changes.
 
 ## 7. Recovery and replacement
 

@@ -113,27 +113,37 @@ printf '%s' '{"api_version":1,"project_id":"<PROJECT_ID>","actor_id":"manifest-o
 - Every prerequisite must have outcome `completed`.
 - If a prerequisite is incomplete, locked, or cannot be verified, do not start work.
 
-## Single active task
+## Configurable project-wide active-task limit
 
-The Main Orchestrator drives at most one task through execution at a time.
+The optional key `workflow.single_active_task.enabled` in
+`.manifest/manifest.yaml` controls concurrency between independent tasks.
+When absent, it is equivalent to `false`; when present, it must be boolean.
 
-- An **active task** is one whose status is `in_progress`, `review`, or
-  `verified` — a task that has been started but has not reached a terminal
-  outcome of `completed` or `cancelled`. A task in `backlog` or `ready` is not
-  active; a task with outcome `completed` or `cancelled` is not active.
-- The Main Orchestrator MUST NOT start executing another task while a current
-  task is active. "Start executing" means acquiring the lock and moving the
-  task to `in_progress` (or any later execution state). Creating a task in
-  `backlog` or moving it to `ready` is allowed and does not count as starting
+- When `true`, the Main Orchestrator MUST allow no more than one active task
+  across the entire project. Active states are `in_progress`, `review`, and
+  `verified` when outcome is not terminal. `backlog` and `ready` are not
+  active; outcomes `completed` and `cancelled` are terminal. There is no
+  per-request exception; an explicit request to start a second task does not
+  bypass the setting.
+- When `false` or absent, independent tasks MAY execute concurrently through
+  multiple role agents. The project still has one Main Orchestrator, which is
+  the only Todoing API client and lock-token custodian.
+- Creating a task in `backlog` or moving it to `ready` is preparation, not
   execution.
-- The only exception is an explicit user instruction to start another task.
-  A request to discuss, analyze, draft, or prepare is not such an instruction.
-- The rule applies regardless of who initiated the task and by what method:
-  user, agent, subagent, CLI, JSON API, or any other invocation path.
-  `actor_id` is attribution, not an exemption.
-- When the constraint blocks a new task, report the active task it conflicts
-  with and wait for the user's decision. Do not silently drop or reorder the
-  request.
+- Before dispatch in enabled mode, reconcile the project task inventory using
+  `store.info`, `task.list(archive_state="all")`, and session-owned lock
+  records. Require
+  `task_count = visible_task_count + known_session_owned_lock_count`.
+  Inspect each session-owned locked task with `task.get` and its token. If
+  the equation does not hold, stop: an unknown lock or concurrent store change
+  makes the global limit unverifiable. Never infer that a hidden task is absent.
+- If another active task exists, do not acquire a new lock or move another task
+  to `in_progress`; report the blocking task.
+- This is an Orchestrator policy guard, not an atomic Todoing project mutex.
+  It relies on one Main Orchestrator being the sole Todoing API client.
+  Direct API clients that bypass Manifest are not technically blocked.
+- Parallel tasks require separate worktrees; a worktree must have only one
+  writer at a time. Stages within each task retain their defined order.
 
 ## Execution and lock custody
 

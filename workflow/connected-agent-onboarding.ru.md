@@ -3,7 +3,7 @@
 # Metadata
 > **Status: draft**  
 > **Type: document**  
-> **Version: 1.1.0**  
+> **Version: 1.1.1**  
 > **Updated: 2026-11-28**
 
 # Description
@@ -13,7 +13,7 @@
 
 Main Orchestrator обязан:
 1. Прочитать AGENTS.md и проверить доступ к файлам по .llmignore.
-2. Проверить .manifest/manifest.yaml, checksum, format_version и switches по схеме установленной версии Manifest.
+2. Проверить .manifest/manifest.yaml, checksum, format_version и switches по схеме установленной версии Manifest. Необязательный `workflow.single_active_task.enabled` по умолчанию равен `false`; если ключ задан, он должен быть boolean.
 3. Определить режим OpenSpec/Todoing по switches.
 4. При включённом Todoing проверить бинарник, Project ID, config и store по §6.1 workflow/README.en.md.
 
@@ -61,7 +61,7 @@ Main Orchestrator — единственный клиент Todoing API. Рол�
 - `changes_requested` возвращает задачу в `in_progress`; после исправлений нужен новый Review.
 - `verified → completed` — после финальных проверок и обязательных операций OpenSpec/Git.
 - Отмена — только по решению пользователя. Архивирование не заменяет workflow status.
-- Одна активная задача: Orchestrator не начинает выполнение другой задачи, пока текущая активна (`in_progress`, `review` или `verified`). Активной не считается задача в `backlog`/`ready` и задача с результатом `completed`/`cancelled`. «Начать выполнение» — получить lock и перевести задачу в `in_progress` (или далее); создание задачи в `backlog` и перевод в `ready` не являются началом выполнения и разрешены. Единственное исключение — явная инструкция пользователя. Правило не зависит от инициатора и способа (пользователь, агент, subagent, CLI, JSON API); `actor_id` — атрибуция, а не освобождение. При блокировке — сообщить активную задачу и дождаться решения пользователя.
+- **Настраиваемый лимит активных задач:** необязательный ключ `workflow.single_active_task.enabled` управляет параллельностью. При `true` допускается не более одной активной задачи во всём проекте; при `false` или отсутствии ключа независимые задачи могут выполняться параллельно разными агентами. Активны статусы `in_progress`, `review`, `verified` без терминального outcome; `backlog` и `ready` неактивны, `completed` и `cancelled` завершают задачу. Создание задачи и перевод в `ready` не являются исполнением. Явное поручение пользователя не обходит включённый лимит.
 
 Подробные API-последовательности, lock/heartbeat/fencing/recovery, Review records, final commit и partial-failure recovery: §§6.2–6.6 `workflow/README.en.md` и `docs/architecture/todoing-contract.ru.md`. При потере ответа сначала сверить состояние; не повторять неидемпотентную операцию вслепую.
 
@@ -69,9 +69,9 @@ Main Orchestrator — единственный клиент Todoing API. Рол�
 
 ## 6. Рабочий цикл
 
-Orchestrator восстанавливает состояние → уточняет требования → Analyst готовит proposal/spec → Architect при необходимости design → Planner tasks.md → Orchestrator проверяет артефакты и создаёт/переиспользует task в backlog → пользователь разрешает ready → Orchestrator утверждает baseline и запускает роли последовательно → независимый Review → исправления при необходимости → финальные проверки и согласование OpenSpec/Todoing/Git → отчёт со ссылками, Review, проверками и итоговым SHA.
+Orchestrator восстанавливает состояние → уточняет требования → Analyst готовит proposal/spec → Architect при необходимости design → Planner tasks.md → Orchestrator проверяет артефакты и создаёт/переиспользует task в backlog → пользователь разрешает ready → Orchestrator утверждает baseline и запускает роли последовательно внутри каждой задачи → независимый Review → исправления при необходимости → финальные проверки и согласование OpenSpec/Todoing/Git → отчёт со ссылками, Review, проверками и итоговым SHA.
 
-Параллельные исполнители в одном проекте запрещены текущим workflow. Для документационных изменений использовать doc-only путь OpenSpec.
+Параллельность независимых задач разрешена, если `workflow.single_active_task.enabled` выключен или отсутствует. Main Orchestrator остаётся один на проект и управляет Todoing; разные задачи выполняются в отдельных worktree, в одном worktree одновременно работает только один writer. Для документационных изменений использовать doc-only путь OpenSpec.
 
 ## 7. Восстановление и замена инструкции
 
