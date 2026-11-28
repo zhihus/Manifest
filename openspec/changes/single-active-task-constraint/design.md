@@ -46,7 +46,8 @@ Todoing API v1 provides:
 - The Main Orchestrator can read tasks whose locks it owns through
   `task.get` with the corresponding lock token.
 
-When the cap is enabled, before each dispatch:
+When the cap is enabled, before starting each new, distinct Todoing task (not
+before role-agent handoffs within an already active task):
 
 1. Call `store.info` and obtain `task_count`.
 2. Call `task.list` with `archive_state: "all"` and no limit.
@@ -57,8 +58,9 @@ When the cap is enabled, before each dispatch:
    If not, stop. The difference indicates an unknown lock, concurrent store
    mutation, or stale orchestration state; the current API cannot safely
    determine the hidden task's status.
-5. Inspect all visible and session-owned tasks. If any is active, block the
-   new dispatch and report the task.
+5. Inspect all visible and session-owned tasks. If another task is active,
+   block the new task dispatch and report the blocking task. A role handoff or
+   stage transition within the already active task remains permitted.
 
 This check is valid under the sole-API-client rule: role agents never call
 Todoing, and only the Main Orchestrator creates or changes tasks and locks.
