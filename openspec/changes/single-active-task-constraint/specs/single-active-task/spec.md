@@ -17,11 +17,18 @@ write the key explicitly as `false`.
 #### Scenario: Limit enabled
 
 - **GIVEN** `workflow.single_active_task.enabled: true`
-- **WHEN** the Main Orchestrator is about to dispatch a task
+- **WHEN** the Main Orchestrator is about to start a new, distinct Todoing task
 - **THEN** it MUST reconcile the project task inventory before dispatch
 - **AND** it MUST NOT start the task if another task is active
 - **AND** active statuses are `in_progress`, `review`, or `verified` with no terminal outcome
 - **AND** it reports the blocking task
+
+#### Scenario: Existing task continues through its workflow
+
+- **GIVEN** one task is active and the project-wide limit is enabled
+- **WHEN** the Main Orchestrator dispatches the next role or stage for that same task
+- **THEN** it MAY continue the task under its existing lock
+- **AND** it MUST NOT treat that handoff as starting a second task
 
 #### Scenario: Limit disabled
 
