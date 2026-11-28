@@ -21,7 +21,7 @@ grep -q '^temp/$' "$TMP/fresh/.gitignore" || { echo "FAIL temp ignore"; fails=$(
 # A present single-active-task setting must be boolean.
 new_repo "$TMP/invalid-workflow-switch"
 run "$TMP/invalid-workflow-switch" >"$TMP/invalid-workflow-switch.out"
-sed -i '/^  single_active_task:/{n;s/enabled: false/enabled: invalid;}' "$TMP/invalid-workflow-switch/.manifest/manifest.yaml"
+sed -i '/^  single_active_task:/{n;s/enabled: false/enabled: invalid/;}' "$TMP/invalid-workflow-switch/.manifest/manifest.yaml"
 printf 'sha256sum:%s\n' "$(sha256sum "$TMP/invalid-workflow-switch/.manifest/manifest.yaml" | awk '{print $1}')" >"$TMP/invalid-workflow-switch/.manifest/manifest.yaml.checksum"
 if run "$TMP/invalid-workflow-switch" >"$TMP/invalid-workflow-switch-check.out" 2>&1; then
  echo "FAIL invalid single-active-task value accepted"; fails=$((fails+1))
