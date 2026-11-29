@@ -68,8 +68,8 @@ In this example, `project_context` and `task_exists` are required by enabled dep
 
 1. When a group is disabled, none of its hooks run, regardless of individual flags.
 2. When a group is enabled, only hooks with `enabled: true` and satisfied dependencies run.
-3. A prerequisite hook cannot be disabled while any dependent hook remains enabled.
-4. When the user attempts to disable such a hook, the UI/validator must offer to disable all dependent hooks recursively. Apply the change only after user confirmation.
+3. When a prerequisite hook is disabled, the validator finds all enabled dependents recursively across the graph.
+4. The user is offered a cascade-disable action or cancellation. Settings change only after confirmation; silent disabling is prohibited.
 5. Cascading disable sets dependent hooks' `enabled` values to false. Re-enabling the prerequisite does not automatically re-enable them.
 6. Disabling a group disables it as a whole but preserves individual hook flags. Re-enabling the group restores its previously configured composition.
 7. Dependencies may cross group boundaries. Disabling a prerequisite group makes dependent hooks in other groups ineffective; the validator reports this and offers to disable the dependent hooks or leave their settings unchanged. Dependents do not run while the prerequisite is disabled.
@@ -133,7 +133,7 @@ The installer must:
 
 ZCode supports local process/shell runners, events such as `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, and `Stop`, and per-hook enablement. Hook configuration is captured at session start. `PreToolUse` supports an explicit deny decision; hook failure behavior is configurable through `onError`.
 
-ZCode documentation describes workspace hooks and plugin hooks; workspace configuration availability and behavior may differ by client version. The installer adapter must therefore check the supported installation method. A plugin is not mandatory to the Manifest model: it is needed only as a delivery mechanism if the target ZCode version does not execute workspace hooks or centralized distribution is required.
+Current ZCode documentation confirms workspace hooks in `.zcode/config.json` and `zcode.json`; new or modified workspace hooks require manual Trust and do not run before approval. A session reads hook configuration at startup; changes apply after a new session or `/reload`. This documents the supported contract, not compatibility of every installed client version: verify it in Settings → Hooks before installation. If the target version does not support workspace hooks, use plugin hooks as a separate adapter without changing Manifest's configuration model.
 
 ZCode contract source: https://zcode.z.ai/en/docs/hooks  
 Compatibility must be tested against the actually installed ZCode version before implementation is approved.
@@ -154,13 +154,13 @@ Every failure must include the hook ID, exact reason, and corrective action. Sil
 
 This document defines the model, but does not approve a complete final hook catalog or immediate installation in projects.
 
-Before implementation:
+Before implementing executable handlers:
 1. inventory real Manifest workflows and available ZCode events;
-2. define the hook catalog, including inputs, outcomes, and tests;
+2. approve the hook catalog, including inputs, outcomes, and tests;
 3. build and validate the dependency DAG;
-4. approve groups and default values;
-5. select an installation adapter for supported ZCode versions;
-6. create an OpenSpec change and Todoing tasks for implementation.
+4. approve default values;
+5. verify workspace hooks and Trust behavior in the installed ZCode version;
+6. implement the validator and synchronizer separately from policy handlers.
 
 Architecture acceptance criteria:
 - every hook has a unique ID and purpose;
