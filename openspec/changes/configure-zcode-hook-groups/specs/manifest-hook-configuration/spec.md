@@ -1,0 +1,88 @@
+# manifest-hook-configuration Specification
+
+## Purpose
+
+Define independently configurable Manifest hook groups and hooks, validate their dependency graph, and synchronize the effective hook set with native ZCode workspace hooks.
+
+## Requirements
+
+### Requirement: Independent group and hook switches
+
+The system MUST store one boolean `enabled` switch for each hook group and each hook. The effective state MUST be derived from the group switch, hook switch, and all dependencies. Group switches MUST NOT modify individual hook switches.
+
+#### Scenario: Group disabled
+
+- WHEN a group is disabled
+- THEN none of its hooks are registered as active ZCode hooks
+- AND every individual hook setting remains unchanged
+
+#### Scenario: Group re-enabled
+
+- WHEN a previously disabled group is enabled
+- THEN its previously enabled hooks become effective again if all dependencies are effective
+- AND previously disabled hooks remain disabled
+
+#### Scenario: Individual hook disabled
+
+- WHEN an individual hook is disabled and no enabled hook depends on it
+- THEN only that hook is omitted from the effective hook set
+
+### Requirement: Dependency validation
+
+The system MUST validate all hook IDs, group references, and dependency edges before synchronization. The dependency graph MUST be acyclic. A hook MUST NOT be effective when any dependency is ineffective.
+
+#### Scenario: Prerequisite disabled with active dependent
+
+- WHEN a user disables a prerequisite while an enabled dependent still references it
+- THEN validation fails and identifies all affected dependents
+- AND the ZCode configuration remains unchanged
+
+#### Scenario: Dependency cycle
+
+- WHEN the graph contains a cycle
+- THEN validation fails with the cycle path
+- AND no ZCode configuration is written
+
+#### Scenario: Unknown dependency
+
+- WHEN a hook references an unknown hook ID
+- THEN validation fails with the hook and unknown dependency IDs
+- AND no ZCode configuration is written
+
+### Requirement: Safe ZCode synchronization
+
+The system MUST generate native workspace hooks in `.zcode/config.json`. It MUST preserve unrelated JSON fields and all hooks not owned by Manifest. It MUST be idempotent and MUST NOT write a partial configuration.
+
+#### Scenario: Foreign hook preservation
+
+- WHEN synchronization runs with existing user-created ZCode hooks
+- THEN all foreign hook entries remain byte-equivalent as JSON values
+- AND only Manifest-owned entries are added, updated, or removed
+
+#### Scenario: Invalid ZCode configuration
+
+- WHEN `.zcode/config.json` exists but is malformed or has an unsupported structure
+- THEN synchronization stops without changing it
+
+#### Scenario: Repeated synchronization
+
+- WHEN synchronization runs twice with unchanged Manifest settings
+- THEN the second run produces no semantic configuration change
+
+### Requirement: Blocking hook failure policy
+
+Every blocking `PreToolUse` hook MUST use ZCode's deny-on-error behavior. A blocking hook MUST return an explicit deny result when its policy condition is violated.
+
+#### Scenario: Blocking hook runtime failure
+
+- WHEN a blocking PreToolUse handler times out, exits unexpectedly, or returns malformed output
+- THEN ZCode denies the tool operation
+
+### Requirement: No background service
+
+The system MUST synchronize hooks only during explicit initialization/update or an explicit synchronization command. It MUST NOT install a persistent background process.
+
+#### Scenario: Configuration updated during a session
+
+- WHEN hook settings are changed after a ZCode session has started
+- THEN the user is told to start a new session or use `/reload`
