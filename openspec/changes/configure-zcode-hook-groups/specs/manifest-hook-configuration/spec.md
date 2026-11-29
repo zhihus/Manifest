@@ -6,6 +6,23 @@ Define independently configurable Manifest hook groups and hooks, validate their
 
 ## Requirements
 
+### Requirement: Backward-compatible configuration migration
+
+The system MUST preserve existing Manifest configuration and checksum byte-for-byte when the configuration has no `hooks` section. It MUST NOT enable hooks or rewrite configuration implicitly. Adding hook settings to an existing project requires an explicit migration operation that validates the existing checksum and schema, preserves all unrelated settings, and writes a matching checksum.
+
+#### Scenario: Existing configuration without hook settings
+
+- WHEN synchronization is requested for a valid format_version 1 configuration without a `hooks` section
+- THEN no hook is installed or enabled
+- AND the configuration and checksum remain byte-identical
+- AND the report states that explicit migration is required
+
+#### Scenario: Explicit hook configuration migration
+
+- WHEN the user explicitly requests migration of a valid existing configuration
+- THEN only the new hook configuration section and checksum are changed
+- AND all pre-existing configuration values remain unchanged
+
 ### Requirement: Independent group and hook switches
 
 The system MUST store one boolean `enabled` switch for each hook group and each hook. The effective state MUST be derived from the group switch, hook switch, and all dependencies. Group switches MUST NOT modify individual hook switches.
