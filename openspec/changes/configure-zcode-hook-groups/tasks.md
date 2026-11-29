@@ -6,7 +6,7 @@
 ## 2. Validator and synchronizer
 
 - [ ] FR 2.1 Implement the dependency-graph validator and deterministic effective-state resolver in the manifest-init skill. Add tests for unknown IDs, cycles, disabled prerequisites, and cross-group dependencies. Stop when all graph fixtures pass.
-  Maps to scenarios: Prerequisite disabled with active dependent, Dependency cycle, Unknown dependency
+  Maps to scenarios: Individual prerequisite disabled with active dependents, Cross-group prerequisite group disabled, Dependency cycle, Unknown dependency
 
 - [ ] FR 2.2 Implement safe ZCode workspace-hook synchronization, ownership detection, preservation, and idempotence. Stop when fixtures prove foreign entries are preserved and repeated sync is semantically unchanged.
   Maps to scenarios: Foreign hook preservation, Invalid ZCode configuration, Repeated synchronization
@@ -16,5 +16,5 @@
 - [ ] FR 3.1 Add protocol-level test fixtures for blocking `PreToolUse` handlers, including `onError: "deny"`, explicit deny output, timeout and malformed-output cases. Do not ship a production handler without an approved policy contract. Stop when all fixture outcomes match the ZCode contract.
   Maps to scenarios: Blocking hook runtime failure
 
-- [ ] FR 3.2 Integrate explicit synchronization into Manifest init/update and document Trust plus reload behavior. Stop when initialization does not overwrite existing configuration and the documented manual sync path works.
+- [ ] FR 3.2 Add explicit, checksum-safe migration for existing format_version 1 configurations; integrate synchronization into Manifest init/update and document Trust plus reload behavior. Stop when legacy configurations remain unchanged unless migration is explicitly requested, and migrated configurations preserve all existing values.
   Maps to scenarios: Configuration updated during a session, No background service
