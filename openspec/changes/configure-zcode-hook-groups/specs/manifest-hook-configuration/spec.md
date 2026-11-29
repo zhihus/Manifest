@@ -46,7 +46,7 @@ The system MUST store one boolean `enabled` switch for each hook group and each 
 
 ### Requirement: Dependency validation
 
-The system MUST validate all hook IDs, group references, and dependency edges before synchronization. The dependency graph MUST be acyclic. A hook MUST NOT be effective when any dependency is ineffective.
+The system MUST validate all hook IDs, group references, and dependency edges before synchronization. The dependency graph MUST be acyclic. A hook MUST NOT be effective when any dependency is ineffective. Dependencies govern configuration activation only; they MUST NOT be treated as proof that a hook on another ZCode event ran successfully.
 
 #### Scenario: Individual prerequisite disabled with active dependents
 
@@ -81,7 +81,7 @@ The system MUST generate native workspace hooks in `.zcode/config.json`. It MUST
 #### Scenario: Foreign hook preservation
 
 - WHEN synchronization runs with existing user-created ZCode hooks
-- THEN all foreign hook entries remain byte-equivalent as JSON values
+- THEN all foreign hook entries remain structurally identical as JSON values
 - AND only Manifest-owned entries are added, updated, or removed
 
 #### Scenario: Invalid ZCode configuration
