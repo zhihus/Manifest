@@ -18,7 +18,7 @@ A **hook** is an individual check or action triggered by a ZCode event.
 
 A **group** is a set of related hooks that the user can enable or disable as a whole.
 
-A **dependency** is another hook that must run successfully beforehand.
+A **dependency** is an activation prerequisite: a dependent hook can be effective only when all prerequisite hooks are effective. This is a configuration dependency, not a guarantee that another event's hook has successfully run in the current session.
 
 A **required hook** is a hook on which at least one other enabled hook depends. Required status is derived from the dependency graph, not stored as a separate flag.
 
@@ -74,7 +74,7 @@ In this example, `project_context` and `task_exists` are required by enabled dep
 6. Disabling a group disables it as a whole but preserves individual hook flags. Re-enabling the group restores its previously configured composition.
 7. Dependencies may cross group boundaries. Disabling a prerequisite group makes dependent hooks in other groups ineffective; the validator reports this and offers to disable the dependent hooks or leave their settings unchanged. Dependents do not run while the prerequisite is disabled.
 8. Cycles, unknown IDs, and dependencies on hooks in missing groups are configuration errors; installation must fail.
-9. The dependency graph must be acyclic (a DAG). Execution order is determined by topological sorting.
+9. The dependency graph must be acyclic (a DAG). Topological sorting is used to validate and evaluate effective state; it does not define ZCode execution order across different events.
 10. “Required” means only that dependent hooks exist. It does not mean the hook cannot be disabled together with all its descendants or with its group.
 
 ## 5. Proposed groups
