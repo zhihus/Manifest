@@ -31,11 +31,19 @@ The system MUST store one boolean `enabled` switch for each hook group and each 
 
 The system MUST validate all hook IDs, group references, and dependency edges before synchronization. The dependency graph MUST be acyclic. A hook MUST NOT be effective when any dependency is ineffective.
 
-#### Scenario: Prerequisite disabled with active dependent
+#### Scenario: Individual prerequisite disabled with active dependents
 
-- WHEN a user disables a prerequisite while an enabled dependent still references it
-- THEN validation fails and identifies all affected dependents
-- AND the ZCode configuration remains unchanged
+- WHEN a user disables a prerequisite while enabled dependents reference it
+- THEN the validator identifies all affected dependents and offers cascade-disable or cancellation
+- AND no settings are changed before confirmation
+- AND cascade-disable sets the affected dependent switches to false recursively
+
+#### Scenario: Cross-group prerequisite group disabled
+
+- WHEN a group containing a prerequisite is disabled
+- THEN the group switch becomes false while individual switches in all groups remain unchanged
+- AND dependent hooks in other groups become ineffective and are not registered
+- AND the user is warned about the affected hooks
 
 #### Scenario: Dependency cycle
 
@@ -71,12 +79,17 @@ The system MUST generate native workspace hooks in `.zcode/config.json`. It MUST
 
 ### Requirement: Blocking hook failure policy
 
-Every blocking `PreToolUse` hook MUST use ZCode's deny-on-error behavior. A blocking hook MUST return an explicit deny result when its policy condition is violated.
+Every shipped blocking `PreToolUse` handler MUST use ZCode's deny-on-error behavior. A handler MUST return an explicit deny result when its policy condition is violated. The configuration infrastructure MUST preserve this policy in generated entries.
 
 #### Scenario: Blocking hook runtime failure
 
 - WHEN a blocking PreToolUse handler times out, exits unexpectedly, or returns malformed output
 - THEN ZCode denies the tool operation
+
+#### Scenario: No production handler without an approved contract
+
+- WHEN a handler has no approved input contract, policy condition, allow/deny result, and executable test
+- THEN it is not included in the production hook catalog
 
 ### Requirement: No background service
 
