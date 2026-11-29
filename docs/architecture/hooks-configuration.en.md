@@ -1,0 +1,172 @@
+# Manifest Hook Configuration Architecture
+
+# Metadata
+> **Status: draft**  
+> **Type: architecture decision**  
+> **Version: 0.1.0**  
+> **Updated: 2026-11-29**
+
+## 1. Purpose
+
+This document defines the configuration, dependency, installation, and execution model for Manifest hooks in ZCode. It is an architecture decision, not a claim that hooks have already been implemented.
+
+Manifest remains a `doc` project: rules and configuration are specified here; local installer and validation scripts execute them in connected projects.
+
+## 2. Terms and required status
+
+A **hook** is an individual check or action triggered by a ZCode event.
+
+A **group** is a set of related hooks that the user can enable or disable as a whole.
+
+A **dependency** is another hook that must run successfully beforehand.
+
+A **required hook** is a hook on which at least one other enabled hook depends. Required status is derived from the dependency graph, not stored as a separate flag.
+
+An **optional hook** is a hook on which no other hook depends. It can be disabled independently, provided this does not violate dependencies of other enabled hooks.
+
+Hooks have no independent `required` flag: it would create a second source of truth that could contradict the dependency graph.
+
+## 3. Configuration model
+
+Manifest configuration stores the desired state of groups and hooks:
+
+- `group.enabled` — whether the group is enabled;
+- `hook.enabled` — whether an individual hook is enabled;
+- `hook.depends_on` — IDs of prerequisite hooks.
+
+Effective state is computed, not stored separately:
+
+`effective(h) = group(h).enabled AND hook(h).enabled AND all(effective(d) for d in dependencies(h))`
+
+A hook runs only when its effective state is true.
+
+Example:
+
+```yaml
+hooks:
+  groups:
+    task_lifecycle:
+      enabled: true
+      hooks:
+        project_context:
+          enabled: true
+          depends_on: []
+        task_exists:
+          enabled: true
+          depends_on: [project_context]
+        write_guard:
+          enabled: true
+          depends_on: [task_exists]
+        stop_validation:
+          enabled: false
+          depends_on: [task_exists]
+```
+
+In this example, `project_context` and `task_exists` are required by enabled dependents. `write_guard` and `stop_validation` are optional leaf hooks. The disabled `stop_validation` does not affect the others.
+
+## 4. Dependency and toggle rules
+
+1. When a group is disabled, none of its hooks run, regardless of individual flags.
+2. When a group is enabled, only hooks with `enabled: true` and satisfied dependencies run.
+3. A prerequisite hook cannot be disabled while any dependent hook remains enabled.
+4. When the user attempts to disable such a hook, the UI/validator must offer to disable all dependent hooks recursively. Apply the change only after user confirmation.
+5. Cascading disable sets dependent hooks' `enabled` values to false. Re-enabling the prerequisite does not automatically re-enable them.
+6. Disabling a group disables it as a whole but preserves individual hook flags. Re-enabling the group restores its previously configured composition.
+7. Dependencies may cross group boundaries. Disabling a prerequisite group makes dependent hooks in other groups ineffective; the validator reports this and offers to disable the dependent hooks or leave their settings unchanged. Dependents do not run while the prerequisite is disabled.
+8. Cycles, unknown IDs, and dependencies on hooks in missing groups are configuration errors; installation must fail.
+9. The dependency graph must be acyclic (a DAG). Execution order is determined by topological sorting.
+10. “Required” means only that dependent hooks exist. It does not mean the hook cannot be disabled together with all its descendants or with its group.
+
+## 5. Proposed groups
+
+This initial catalog is a proposal. The final composition and exact dependencies must be approved before implementation.
+
+| Group | Purpose | Example hooks |
+|---|---|---|
+| `session` | Identify project and session | `project_context` |
+| `task_lifecycle` | Bind work to a task | `task_exists`, `task_status_check` |
+| `openspec` | Validate change and its tasks | `change_exists`, `change_tasks_check` |
+| `write_guard` | Control file modifications | `task_write_gate`, `scope_write_gate` |
+| `completion` | Validate completion | `openspec_completion_check`, `todoing_completion_check` |
+| `git` | Control Git operations | `commit_task_link_check`, `pre_commit_validation` |
+
+Groups are configuration conveniences, not dependency-graph boundaries. Dependencies are declared between individual hooks. Shared prerequisites can live in a base group and be dependencies of multiple groups.
+
+## 6. ZCode execution points
+
+Use only events required by a specific check:
+
+| ZCode event | Responsibility |
+|---|---|
+| `SessionStart` | Identify project and validate configuration availability; do not duplicate instructions from AGENTS.md |
+| `PreToolUse` | Block prohibited operations before the tool executes |
+| `PostToolUse` | Record an action result or update verified state when needed |
+| `PostToolUseFailure` | Diagnose hook/tool failure and provide safe recovery |
+| `Stop` | Validate completion conditions and return a specific reason for unfinished work |
+
+Do not create a hook merely to use an event. Every catalog entry must define its purpose, inputs, condition, allow/deny result, and test scenario.
+
+Blocking `PreToolUse` hooks must fail closed: an error, timeout, or malformed script response must not allow a prohibited operation. Diagnostic hooks may fail open only when explicitly documented.
+
+`Stop` is not an absolute barrier: ZCode limits consecutive continuations. Therefore, mandatory write prohibitions must primarily be enforced through `PreToolUse`, not only through a final check.
+
+## 7. Execution architecture
+
+Components:
+
+1. **Manifest config** — source of truth for groups, individual flags, and dependencies.
+2. **Hook installer/synchronizer** — a local script that reads Manifest configuration, validates the graph, and synchronizes the effective hook set with ZCode configuration.
+3. **Hook scripts** — small, separate check scripts. They do not keep duplicate settings and receive event context through ZCode JSON stdin.
+4. **ZCode Hooks** — invokes installed scripts on events.
+
+No persistent background process is required. Synchronization runs during project init/update and on explicit request; configuration changes take effect in a new ZCode session or after a supported reload command.
+
+The installer must:
+- preserve hooks not managed by Manifest;
+- modify/delete only entries with a stable Manifest ownership identifier;
+- be idempotent;
+- verify writes and report conflicts;
+- never enable a hook whose dependencies are ineffective;
+- not treat successful installation as proof that ZCode actually executes the hook.
+
+## 8. ZCode compatibility and limitations
+
+ZCode supports local process/shell runners, events such as `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, and `Stop`, and per-hook enablement. Hook configuration is captured at session start. `PreToolUse` supports an explicit deny decision; hook failure behavior is configurable through `onError`.
+
+ZCode documentation describes workspace hooks and plugin hooks; workspace configuration availability and behavior may differ by client version. The installer adapter must therefore check the supported installation method. A plugin is not mandatory to the Manifest model: it is needed only as a delivery mechanism if the target ZCode version does not execute workspace hooks or centralized distribution is required.
+
+ZCode contract source: https://zcode.z.ai/en/docs/hooks  
+Compatibility must be tested against the actually installed ZCode version before implementation is approved.
+
+## 9. Errors and diagnostics
+
+The installer/validator must report:
+- unknown hook ID or dependency;
+- dependency cycle, including the chain;
+- enabled hook with a disabled dependency;
+- disabled group on which hooks in other groups depend;
+- ZCode config synchronization conflict;
+- unavailable runner/script or incompatible ZCode version.
+
+Every failure must include the hook ID, exact reason, and corrective action. Silently skipping a required check is prohibited.
+
+## 10. Scope and implementation stages
+
+This document defines the model, but does not approve a complete final hook catalog or immediate installation in projects.
+
+Before implementation:
+1. inventory real Manifest workflows and available ZCode events;
+2. define the hook catalog, including inputs, outcomes, and tests;
+3. build and validate the dependency DAG;
+4. approve groups and default values;
+5. select an installation adapter for supported ZCode versions;
+6. create an OpenSpec change and Todoing tasks for implementation.
+
+Architecture acceptance criteria:
+- every hook has a unique ID and purpose;
+- required status is derived unambiguously from dependencies;
+- disabling any element cannot leave enabled dependents with unsatisfied prerequisites;
+- group disablement is predictable and reversible;
+- installation does not affect foreign hooks;
+- failures of blocking checks do not permit prohibited operations;
+- behavior is confirmed by automated tests and verification in ZCode.
