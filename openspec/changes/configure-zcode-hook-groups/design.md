@@ -3,7 +3,7 @@
 ## Decisions
 
 1. Use native ZCode workspace hooks in `.zcode/config.json`; do not create a plugin. Workspace hooks are project-scoped, individually represented in the ZCode configuration, and can be reviewed/trusted by ZCode.
-2. Keep the source of truth in `.manifest/manifest.yaml`. ZCode configuration is generated output and must not be edited as the source of truth.
+2. Keep the source of truth in `.manifest/manifest.yaml`. ZCode configuration is generated output and must not be edited as the source of truth. Existing format_version 1 configurations without a `hooks` section remain byte-identical; hook activation requires an explicit migration that verifies and updates the checksum.
 3. Model each hook with `enabled` and `depends_on`; each group has `enabled`. Effective state is the conjunction of the hook switch, group switch, and all prerequisite effective states.
 4. Validate the entire graph before writing. Unknown IDs, duplicate IDs, missing groups, and cycles are errors. Disabling an individual prerequisite prompts for recursive dependent disable or cancellation; disabling a group preserves all individual switches, warns about cross-group dependents, and leaves them ineffective until prerequisites are re-enabled. No partial synchronization.
 5. Disabling a group preserves hook-level switches. Re-enabling it restores the prior selection. Disabling an individual prerequisite prompts the user to disable all affected dependents recursively or cancel; no silent cascade.
