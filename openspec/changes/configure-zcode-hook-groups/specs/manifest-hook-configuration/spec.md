@@ -74,6 +74,17 @@ The system MUST validate all hook IDs, group references, and dependency edges be
 - THEN validation fails with the hook and unknown dependency IDs
 - AND no ZCode configuration is written
 
+### Requirement: Respect ZCode global hook switch
+
+The synchronizer MUST NOT change an existing `hooks.enabled: false` global ZCode switch, because doing so could activate unrelated user hooks. If Manifest hooks are configured as enabled while the global switch is false, synchronization MUST report that they cannot run until the user enables the global switch. A newly created workspace config may set `hooks.enabled: true` only after the user explicitly enables at least one Manifest group.
+
+#### Scenario: Existing global hook switch disabled
+
+- WHEN the existing ZCode config has `hooks.enabled: false`
+- THEN the synchronizer preserves that value
+- AND reports that Manifest hooks are globally disabled
+- AND does not claim that any hook is active
+
 ### Requirement: Safe ZCode synchronization
 
 The system MUST generate native workspace hooks in `.zcode/config.json`. It MUST preserve unrelated JSON fields and all hooks not owned by Manifest. It MUST be idempotent and MUST NOT write a partial configuration.
