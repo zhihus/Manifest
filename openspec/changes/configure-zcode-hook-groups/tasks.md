@@ -1,6 +1,6 @@
 ## 1. Configuration contract
 
-- [ ] FR 1.1 Define the Manifest hook configuration schema and defaults. Update `docs/architecture/hooks-configuration.ru.md`, `docs/architecture/hooks-configuration.en.md`, and the OpenSpec spec. Stop when group/hook fields, defaults, dependency semantics, and migration behavior agree.
+- [x] FR 1.1 Define the initial Manifest hook configuration model and dependency semantics. Update `docs/architecture/hooks-configuration.ru.md`, `docs/architecture/hooks-configuration.en.md`, and the OpenSpec spec. Stop when group/hook fields and dependency semantics agree. Default values and the production hook catalog remain explicit approval items.
   Maps to scenarios: Group disabled, Group re-enabled, Individual hook disabled
 
 ## 2. Validator and synchronizer
@@ -13,7 +13,7 @@
 
 ## 3. Runtime and integration
 
-- [ ] FR 3.1 Add only concrete hook handlers with defined policy contracts; register blocking handlers with `onError: "deny"`. Stop when every shipped handler has an executable allow/deny test.
+- [ ] FR 3.1 Add protocol-level test fixtures for blocking `PreToolUse` handlers, including `onError: "deny"`, explicit deny output, timeout and malformed-output cases. Do not ship a production handler without an approved policy contract. Stop when all fixture outcomes match the ZCode contract.
   Maps to scenarios: Blocking hook runtime failure
 
 - [ ] FR 3.2 Integrate explicit synchronization into Manifest init/update and document Trust plus reload behavior. Stop when initialization does not overwrite existing configuration and the documented manual sync path works.
