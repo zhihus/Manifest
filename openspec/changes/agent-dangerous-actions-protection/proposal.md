@@ -19,28 +19,39 @@ Git/`context-files-guard` integration, and the audit journal to follow-up work.
 
 ## What Changes
 
-- Add a **dangerous-actions policy** stored in `.manifest/settings.yaml` under
+- Add a **dangerous-actions policy** stored in `.manifest/manifest.yaml` under
   the `dangerous_actions` hook group's `policy` field: a set of categories,
-  each with one or more pattern rules over the tool-call input (`tool_input`),
-  and a single **refusal message**. The policy is user-configurable and cannot
-  be overridden by an agent prompt.
+  each with one or more pattern rules (Perl-compatible regular expressions)
+  matched against the canonical form of the tool call (`tool_name` and
+  `tool_input`), and a single **refusal message**. The policy is
+  user-configurable and cannot be overridden by an agent prompt. No second
+  settings file is introduced.
 - Add an **interception handler** invoked by the existing dispatcher on
-  `PreToolUse`: it reads the full tool call from stdin, reads the
-  `dangerous_actions` policy from `.manifest/settings.yaml` using a line-based
-  parser, evaluates `tool_input` against the category patterns, and returns a
-  strict JSON decision. On a match it returns `permissionDecision: "deny"` with
-  the configured refusal message; on no match it returns `allow`.
+  `PreToolUse`: it reads the full tool call from stdin, locates the project
+  root by searching for `.manifest/manifest.yaml` (not by assuming the CWD is
+  the root), reads the `dangerous_actions` policy from
+  `.manifest/manifest.yaml` using a line-based parser, and evaluates the call
+  against the category patterns (each pattern is tested against the canonical
+  JSON of `{ tool_name, tool_input }`). It returns a strict JSON decision. On a
+  match it returns `permissionDecision: "deny"` with the configured refusal
+  message; on no match it returns `allow`. It is protected against ReDoS and
+  overload: it bounds the match target (1 MiB) and the matching time (1000 ms
+  budget), and the hook's `timeout_ms` (5000 ms) is the dispatcher-enforced
+  backstop for a hung regex; every bound fails closed. On a policy read/parse
+  error or any bound violation it fails closed (deny with a safe diagnostic).
 - The **refusal message is stored in the Manifest configuration** so it can be
   edited without touching the handler. The default message tells the agent that
   dangerous commands are prohibited and that, instead of deleting something in
   the project folder, it must move it to the `temp/` folder.
 - **Extend the `hooks:` validator** to parse and check the `policy` field
-  (structure, required fields, categories, patterns, message). No separate
-  top-level section or additional settings file is introduced.
+  (structure, required fields, categories, patterns, message, and that every
+  pattern is a valid regular expression). No separate top-level section or
+  additional settings file is introduced.
 - Register the handler as a new hook group in the Manifest hook configuration
   (a `dangerous_actions` group inside `hooks:`) with a single `PreToolUse`
-  hook. The only switch that enables the protection is the hook's `enabled`
-  flag in `hooks:`; no second switch is introduced. The handler is constrained
+  hook. The single user-facing switch that enables the protection is the
+  **group switch** `dangerous_actions.enabled`; the hook's own `enabled` is a
+  fixed internal `true` (not a second user switch). The handler is constrained
   to the approved hook root and invoked by the existing dispatcher. No new hook
   manager, no plugin, no daemon.
 
@@ -61,7 +72,7 @@ Git/`context-files-guard` integration, and the audit journal to follow-up work.
 - New handler script (the interception handler) under the approved hook root,
   invoked by the existing `manifest-hook-dispatch` dispatcher.
 - A new `dangerous_actions` hook group inside `hooks:` in
-  `.manifest/settings.yaml` (with its `policy` field: categories, patterns,
+  `.manifest/manifest.yaml` (with its `policy` field: categories, patterns,
   refusal message), plus an extension of the `hooks:` validator to check it.
 - Depends on the existing `manifest-hook-configuration` and
   `manifest-hook-dispatch` capabilities; does not modify them.
