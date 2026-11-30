@@ -2,7 +2,7 @@
 
 ## 1. Installer defaults
 
-- [ ] fr-1.1-enable-openspec-by-default
+- [x] fr-1.1-enable-openspec-by-default
   Change `skills/manifest-init/scripts/install.sh` so new projects default
   `components.openspec.enabled` to true while preserving the explicit
   `--openspec enabled|disabled` override. Update

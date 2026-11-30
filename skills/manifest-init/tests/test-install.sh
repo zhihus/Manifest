@@ -7,7 +7,7 @@ run(){ bash "$INIT" --project "$1" --templates "$TEMPLATES" --project-name demo 
 new_repo "$TMP/fresh"; run "$TMP/fresh" >"$TMP/fresh.out"
 for f in .manifest/manifest.yaml .manifest/manifest.yaml.checksum; do [[ -f "$TMP/fresh/$f" ]] || { echo "FAIL fresh missing $f"; fails=$((fails+1)); }; done
 grep -A1 '^  todoing:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL Todoing default"; fails=$((fails+1)); }
-grep -A1 '^  openspec:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL OpenSpec default"; fails=$((fails+1)); }
+grep -A1 '^  openspec:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL OpenSpec default"; fails=$((fails+1)); }
 before_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manifest/manifest.yaml.checksum")
 run "$TMP/fresh" >"$TMP/fresh-rerun.out"
 after_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manifest/manifest.yaml.checksum")
@@ -17,6 +17,9 @@ for id in agents llm-navigation versioning releases logging code-rules test-rule
 done
 for f in AGENTS.md llms.txt VERSIONING.md RELEASES.md LOG_RULES.md CODE_RULES.md TEST_RULES.md COMMIT_RULES.md VERSION .llmignore openspec/config.yaml; do [[ ! -e "$TMP/fresh/$f" ]] || { echo "FAIL unexpected optional file $f"; fails=$((fails+1)); }; done
 grep -q '^temp/$' "$TMP/fresh/.gitignore" || { echo "FAIL temp ignore"; fails=$((fails+1)); }
+new_repo "$TMP/explicit-openspec-disabled"
+run "$TMP/explicit-openspec-disabled" --openspec disabled >"$TMP/explicit-openspec-disabled.out"
+grep -A1 '^  openspec:' "$TMP/explicit-openspec-disabled/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL explicit OpenSpec disable"; fails=$((fails+1)); }
 new_repo "$TMP/single"
 run "$TMP/single" --context-file agents=enabled >"$TMP/single.out"
 [[ -f "$TMP/single/AGENTS.md" ]] || { echo "FAIL selected single file not installed"; fails=$((fails+1)); }
