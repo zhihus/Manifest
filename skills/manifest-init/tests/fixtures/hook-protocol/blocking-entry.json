@@ -1,0 +1,1 @@
+{"event": "PreToolUse", "runner": "process", "command": "manifest-hook-dispatch write_guard/manifest_config_write_guard", "manifestOwner": "manifest", "manifestHookId": "write_guard/manifest_config_write_guard", "onError": "deny"}
