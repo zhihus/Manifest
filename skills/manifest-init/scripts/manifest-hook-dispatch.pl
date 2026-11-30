@@ -2,35 +2,40 @@
 # manifest-hook-dispatch.pl — Manifest hook dispatcher.
 #
 # Invoked by ZCode as a process hook:
-#     manifest-hook-dispatch <hook-id>
+#     manifest-hook-dispatch <hook-id> [timeout-ms]
 # where <hook-id> is the stable qualified ID "<group>/<hook>" carried as the
-# dedicated hook-ID argument in the generated ZCode entry.
+# dedicated hook-ID argument in the generated ZCode entry, and [timeout-ms] is
+# the same timeout (ms) that ZCode enforces on this process (so the dispatcher
+# can terminate its child before ZCode does).
 #
 # Responsibilities (FR 4.1):
 #   * resolve the hook ID ONLY against the validated Manifest hook catalog;
 #   * constrain the handler path to the approved hook root (no traversal);
 #   * pass the ZCode event JSON from stdin to the handler WITHOUT shell
 #     interpolation (the handler is spawned directly, no shell involved);
-#   * enforce the configured timeout;
-#   * validate the handler output against the hook's declared contract;
+#   * enforce the configured timeout and reliably terminate the child on it;
+#   * capture the handler's stdout and validate it against the protocol;
 #   * propagate the handler exit status (0 = allow, 2 = deny, other = error).
 #
 # Fail-closed: unknown IDs, path traversal, handlers outside the approved root,
-# malformed input, and unsupported handler definitions all refuse execution and
-# return a non-zero status. A timeout kills the handler and returns a non-zero
-# status; for blocking PreToolUse hooks, ZCode's onError:"deny" then denies the
-# operation.
+# malformed input, malformed handler output, and unsupported handler
+# definitions all refuse execution and return a non-zero status. A timeout
+# kills the handler and returns a non-zero status; for blocking PreToolUse
+# hooks, ZCode's onError:"deny" then denies the operation.
 #
-# Output: the handler's stdout is passed through unchanged (it is the sole
-# protocol channel). Diagnostics go to stderr only.
+# Output: the handler's stdout is captured, validated (empty or a JSON object),
+# and passed through unchanged when valid (it is the sole protocol channel).
+# Diagnostics go to stderr only.
 #
-# Core modules only (JSON::PP, File::Spec, POSIX). No new runtime package.
+# Core modules only (JSON::PP, File::Spec, POSIX, IPC::Open2). No new runtime
+# package is introduced.
 
 use strict;
 use warnings;
 use JSON::PP ();
 use File::Spec ();
 use POSIX ();
+use IPC::Open2 ();
 
 # ---------------------------------------------------------------------------
 # The approved hook root: the only directory from which handlers may be
@@ -52,27 +57,46 @@ my $HOOK_ROOT = "$SCRIPT_DIR/hook-dispatch";
 #   "deny"   -> blocking PreToolUse handler; must exit 0 (allow) or 2 (deny).
 #
 # Only hooks with a concrete input contract, policy, and executable test are
-# listed here. This is the production catalog; it is intentionally small.
+# listed here. This is the PRODUCTION catalog; it is intentionally small and
+# contains no test fixtures. It is the single source of truth, shared with the
+# synchronizer (hook-sync.pl), which checks every hook ID it registers against
+# it before writing the ZCode configuration.
 # ---------------------------------------------------------------------------
-my %CATALOG = (
-    'write_guard/manifest_config_write_guard' => {
-        handler  => 'manifest_config_write_guard.pl',
-        contract => 'deny',
-    },
-    'session/project_context' => {
-        handler  => 'project_context.pl',
-        contract => 'allow',
-    },
-    # Test fixture (not a production policy handler): sleeps then allows, to
-    # exercise the dispatcher's timeout path. See sleep_handler.pl.
-    'test/sleep_handler' => {
-        handler  => 'sleep_handler.pl',
-        contract => 'allow',
-    },
-);
+my %CATALOG;
+{
+    my $catalog_path = "$SCRIPT_DIR/hook-catalog.json";
+    if (!-f $catalog_path) {
+        die_fail('CATALOG_MISSING', "hook catalog not found: $catalog_path");
+    }
+    open(my $cf, '<', $catalog_path) or die_fail('CATALOG_MISSING', "cannot read hook catalog: $!");
+    local $/;
+    my $t = <$cf>;
+    close $cf;
+    my $base = eval { JSON::PP->new->utf8(0)->decode($t) };
+    unless (defined $base && ref($base) eq 'HASH') {
+        die_fail('CATALOG_MALFORMED', "hook catalog is not a valid JSON object");
+    }
+    for my $id (keys %$base) {
+        next unless is_valid_hook_id($id);
+        my $e = $base->{$id};
+        next unless ref($e) eq 'HASH';
+        my $h = $e->{handler};
+        my $c = $e->{contract};
+        next unless defined $h && length $h && $h !~ m{[/\\]};
+        next unless defined $c && ($c eq 'allow' || $c eq 'deny');
+        $CATALOG{$id} = { handler => $h, contract => $c };
+    }
+}
 
-# Default timeout (ms) when the caller does not provide one.
+# Default timeout (ms) when the caller does not provide one. This matches the
+# ZCode default hook timeout.
 my $DEFAULT_TIMEOUT_MS = 60000;
+
+# Safety margin (ms) subtracted from the ZCode timeout to derive the child
+# timeout. The dispatcher must be able to terminate its child and return a
+# non-zero status BEFORE ZCode's own timeout kills the dispatcher process;
+# without this margin the two timeouts race and ZCode may orphan the child.
+my $TIMEOUT_MARGIN_MS = 1000;
 
 # ---------------------------------------------------------------------------
 # Usage: manifest-hook-dispatch.pl <hook-id> [timeout-ms]
@@ -99,6 +123,37 @@ sub is_valid_hook_id {
     return 1;
 }
 
+# ---------------------------------------------------------------------------
+# Optional extension catalog (test/development only).
+#
+# If MANIFEST_HOOK_CATALOG points at a JSON file, its entries are merged into
+# the production catalog. The file maps "<group>/<hook>" to
+# { handler: <file name>, contract: "allow"|"deny" }. Production never sets this
+# variable, so the production catalog stays free of test fixtures; tests use it
+# to register a fixture handler (e.g. the timeout fixture) and exercise real
+# dispatcher code paths.
+# ---------------------------------------------------------------------------
+if (defined $ENV{MANIFEST_HOOK_CATALOG} && length $ENV{MANIFEST_HOOK_CATALOG}) {
+    if (open(my $cf, '<', $ENV{MANIFEST_HOOK_CATALOG})) {
+        local $/;
+        my $t = <$cf>;
+        close $cf;
+        my $extra = eval { JSON::PP->new->utf8(0)->decode($t) };
+        if (ref($extra) eq 'HASH') {
+            for my $id (keys %$extra) {
+                next unless is_valid_hook_id($id);
+                my $e = $extra->{$id};
+                next unless ref($e) eq 'HASH';
+                my $h = $e->{handler};
+                my $c = $e->{contract};
+                next unless defined $h && length $h && $h !~ m{[/\\]};
+                next unless defined $c && ($c eq 'allow' || $c eq 'deny');
+                $CATALOG{$id} = { handler => $h, contract => $c };
+            }
+        }
+    }
+}
+
 unless (defined $hook_id && length $hook_id) {
     die_fail('USAGE', 'missing hook ID argument');
 }
@@ -108,6 +163,12 @@ unless (is_valid_hook_id($hook_id)) {
 unless (exists $CATALOG{$hook_id}) {
     die_fail('UNKNOWN_HOOK_ID', "hook ID '$hook_id' is not in the Manifest hook catalog");
 }
+
+# The timeout must be a positive integer (ms).
+unless (defined $timeout_ms && $timeout_ms =~ /^\d+$/ && $timeout_ms >= 1) {
+    die_fail('INVALID_TIMEOUT', "timeout '$timeout_ms' is not a positive integer (ms)");
+}
+$timeout_ms += 0;
 
 my $entry = $CATALOG{$hook_id};
 my $handler_name = $entry->{handler};
@@ -159,8 +220,17 @@ my $event;
 # ---------------------------------------------------------------------------
 # Execute the handler with the event on stdin, enforcing the timeout.
 # The handler is spawned directly (no shell), so no interpolation occurs.
+#
+# The child's stdout is captured (not streamed) so the dispatcher can validate
+# it against the protocol before passing it through. The child's stdin is a
+# pipe we write the event into; the child's stdout is a pipe we read from.
 # ---------------------------------------------------------------------------
-my $timeout_sec = int($timeout_ms / 1000) + 1;
+
+# Child timeout: aligned with the ZCode timeout, minus a safety margin so the
+# dispatcher can terminate the child and return before ZCode kills us.
+my $child_timeout_ms = $timeout_ms - $TIMEOUT_MARGIN_MS;
+$child_timeout_ms = 1000 if $child_timeout_ms < 1000;
+my $timeout_sec = int($child_timeout_ms / 1000);
 $timeout_sec = 1 if $timeout_sec < 1;
 
 my $perl = $^X;    # current perl interpreter
@@ -175,19 +245,33 @@ local $SIG{ALRM} = sub {
     kill('KILL', $child_pid) if defined $child_pid;
 };
 
-my $pid = open(my $fh, '|-', $perl, $canon_path);
-if (!$pid) {
+my ($out_fh, $in_fh);
+$child_pid = IPC::Open2::open2($out_fh, $in_fh, $perl, $canon_path);
+if (!$child_pid) {
     die_fail('SPAWN_FAILED', "cannot spawn handler: $!");
 }
-$child_pid = $pid;
 
-alarm($timeout_sec);
+# Write the event to the child's stdin, then close it so the handler sees EOF.
 {
-    binmode $fh;
-    print {$fh} $input;
+    binmode $in_fh;
+    unless (print {$in_fh} $input) {
+        kill('KILL', $child_pid);
+        die_fail('SPAWN_FAILED', "cannot write event to handler: $!");
+    }
 }
-close $fh;    # flushes stdin and waits for the child; $? holds its status
+close $in_fh;
+
+# Read all of the child's stdout, enforcing the timeout. If the child hangs,
+# the alarm fires, the handler is killed, the pipe closes, and the read
+# returns whatever was buffered.
+alarm($timeout_sec);
+my $out = do { local $/; <$out_fh> };
+$out = '' unless defined $out;
 alarm(0);
+close $out_fh;
+
+# Reap the child; $? now holds its wait status.
+waitpid($child_pid, 0);
 
 my $exit_code;
 if ($timed_out) {
@@ -196,28 +280,39 @@ if ($timed_out) {
     print STDERR "manifest-hook-dispatch: TIMEOUT: handler '$handler_name' exceeded ${timeout_ms}ms\n";
     $exit_code = 124;    # conventional timeout exit status
 } else {
-    # $? after close on a pipe holds the child's wait status; the exit code is
-    # in bits 8-15.
+    # $? after waitpid holds the child's wait status; the exit code is in
+    # bits 8-15.
     $exit_code = ($? >> 8) & 0xff;
 }
 
 # ---------------------------------------------------------------------------
-# Validate the handler output against the declared contract.
+# Validate the captured stdout against the protocol, then pass it through.
 #
-# The handler's stdout is the protocol channel. For a well-formed handler it is
-# either empty (success, no further effect) or valid JSON. We pass stdout
-# through unchanged (it was already streamed by the child); here we only
-# validate that a non-empty stdout is valid JSON so a malformed handler cannot
-# silently corrupt the protocol. Malformed non-empty stdout marks the hook as
-# failed (non-zero exit) per the ZCode contract.
+# Per the ZCode contract (https://zcode.z.ai/en/docs/hooks):
+#   * empty stdout            -> success, no further effect;
+#   * non-JSON plain text     -> ignored; never enters the model context;
+#   * valid JSON starting with '{' after leading whitespace -> parsed as the
+#     protocol payload (must be a JSON object);
+#   * a wrong field type or a mismatched event name marks the hook as failed.
 #
-# NOTE: because we spawned the child with a one-way pipe ('|-'), its stdout is
-# inherited by the dispatcher's stdout and has already been streamed. We cannot
-# re-read it here. Contract validation of the *content* therefore relies on the
-# handler itself emitting well-formed output; the dispatcher guarantees the
-# spawn, timeout, and exit-status propagation. Empty or valid-JSON stdout both
-# satisfy the contract; the exit code carries the allow/deny decision.
+# The dispatcher mirrors the parsing rule: if the output starts with '{' it is
+# an attempted JSON object and MUST parse to a JSON object, otherwise the hook
+# is failed (non-zero). Output that does not start with '{' is plain text that
+# ZCode ignores, so it is passed through unchanged.
 # ---------------------------------------------------------------------------
+if (!$timed_out && length $out) {
+    my $head = $out;
+    $head =~ s/^\s+//;
+    if (substr($head, 0, 1) eq '{') {
+        my $dec = eval { JSON::PP->new->utf8(0)->decode($out) };
+        unless (defined $dec && ref($dec) eq 'HASH') {
+            print STDERR "manifest-hook-dispatch: MALFORMED_OUTPUT: handler '$handler_name' emitted output starting with '{' that is not a valid JSON object\n";
+            exit 1;
+        }
+    }
+    # Valid (empty, plain text, or a JSON object): pass through unchanged.
+    print $out;
+}
 
 # Propagate the handler exit status.
 exit $exit_code;

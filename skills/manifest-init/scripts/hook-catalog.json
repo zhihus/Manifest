@@ -1,0 +1,10 @@
+{
+  "write_guard/manifest_config_write_guard": {
+    "handler": "manifest_config_write_guard.pl",
+    "contract": "deny"
+  },
+  "session/project_context": {
+    "handler": "project_context.pl",
+    "contract": "allow"
+  }
+}
