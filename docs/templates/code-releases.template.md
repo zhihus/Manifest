@@ -5,20 +5,12 @@
 - master — verified, approved user-release state.
 - Work is prepared through OpenSpec changes and merged into develop.
 
-## Commands (Manifest repository)
-Run from the repository working tree:
-- `python scripts/versioning.py status` — inspect VERSION, branch, commit and next checkpoint.
-- `python scripts/versioning.py tag-checkpoint` — create the next local annotated checkpoint tag on develop.
-- `python scripts/versioning.py tag-release --confirm-user-release` — create the final local annotated tag on master after explicit user approval and successful preflight.
-
-The commands never push tags or publish GitHub Releases. Push and publication are separate explicit actions.
-
 ## Technical development checkpoint
 1. Verify the current develop commit and ensure the worktree is clean.
-2. Fetch tags from the configured remote before calculating the next sequence; stop if remote tag synchronization fails.
+2. Fetch tags from the configured origin; stop if synchronization fails.
 3. Confirm VERSION and determine the next unused checkpoint sequence across local and fetched remote tags.
-4. Create an annotated tag vX.Y.Z-dev.N on that exact develop commit.
-5. Push the tag when the checkpoint must be shared.
+4. Create an annotated tag `vX.Y.Z-dev.N` on that exact develop commit.
+5. Push the tag only when the checkpoint must be shared.
 6. Do not create a GitHub Release. A checkpoint is a technical reference, not a user-facing release.
 
 ## User-facing release
@@ -27,12 +19,12 @@ The commands never push tags or publish GitHub Releases. Push and publication ar
 3. Prepare curated release notes covering capabilities, behavior changes, fixes, breaking changes, and migration/compatibility actions.
 4. Verify develop and merge develop into master.
 5. Verify the resulting master state.
-6. Create an annotated immutable tag vX.Y.Z on master.
-7. Publish a GitHub Release for that final tag with the approved notes.
+6. Create an annotated immutable tag `vX.Y.Z` on master.
+7. Publish a GitHub Release for the final tag with the approved notes and artifact `{{RELEASE_ARTIFACT_PATH}}`.
 
 ## Rules
-- Development tags: vX.Y.Z-dev.N on develop only.
-- Final release tags: vX.Y.Z on master only.
+- Development tags: `vX.Y.Z-dev.N` on develop only.
+- Final release tags: `vX.Y.Z` on master only.
 - VERSION contains only X.Y.Z and is the source of the base version.
 - A technical checkpoint does not imply user release approval.
 - Never create a GitHub Release for a development checkpoint.
