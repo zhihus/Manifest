@@ -64,7 +64,7 @@ class VersioningTests(unittest.TestCase):
         )
 
     def test_checkpoint_sequence_includes_fetched_remote_tags(self) -> None:
-        remote = self.root.parent / "remote.git"
+        remote = self.root.parent / f"{self.root.name}-remote.git"
         subprocess.run(["git", "init", "--bare", str(remote)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.git("remote", "add", "origin", str(remote))
         self.git("tag", "-a", "v0.1.0-dev.1", "-m", "shared checkpoint")
