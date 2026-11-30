@@ -2,8 +2,8 @@
 # hook-migrate.pl — explicit, checksum-safe migration for existing
 # format_version 1 configurations that have NO `hooks:` section (FR 3.2).
 #
-# Usage:  hook-migrate.pl [manifest.yaml] [checksum-file]
-#         defaults: .manifest/manifest.yaml  .manifest/manifest.yaml.checksum
+# Usage:  hook-migrate.pl [settings.yaml] [checksum-file]
+#         defaults: .manifest/settings.yaml  .manifest/settings.yaml.sha256
 #
 # The migration is NEVER implicit: this script IS the explicit request. It is
 # not called by install.sh or any other script. Legacy configurations remain
@@ -36,8 +36,8 @@ use warnings;
 use JSON::PP ();
 use Digest::SHA ();
 
-my $manifest_path = $ARGV[0] || '.manifest/manifest.yaml';
-my $checksum_path = $ARGV[1] || '.manifest/manifest.yaml.checksum';
+my $manifest_path = $ARGV[0] || '.manifest/settings.yaml';
+my $checksum_path = $ARGV[1] || '.manifest/settings.yaml.sha256';
 
 sub emit {
     my ($data) = @_;
