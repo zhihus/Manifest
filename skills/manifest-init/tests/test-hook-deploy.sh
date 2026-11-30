@@ -267,4 +267,29 @@ if grep -q "$TMP" "$PROJ/.zcode/config.json" 2>/dev/null; then
   echo "FAIL generated config contains a machine-dependent path"; fails=$((fails+1))
 fi
 
+# --- 8. unreadable handler source must abort deployment (Unix, non-root) ---
+# Run a disposable copy of the skill runtime so the permission test never
+# changes repository files. Root can read mode-000 files, so skip that case.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) SKIP_UNREADABLE_TEST=1 ;;
+  *) if [[ "$(id -u)" -eq 0 ]]; then SKIP_UNREADABLE_TEST=1; else SKIP_UNREADABLE_TEST=0; fi ;;
+esac
+if [[ "$SKIP_UNREADABLE_TEST" -eq 0 ]]; then
+  UNREADABLE_SKILL="$TMP/unreadable-skill-scripts"
+  UNREADABLE_PROJECT="$TMP/unreadable-project"
+  cp -R "$ROOT/scripts" "$UNREADABLE_SKILL"
+  mkdir -p "$UNREADABLE_PROJECT/.manifest"
+  write_manifest "$UNREADABLE_PROJECT"
+  chmod 000 "$UNREADABLE_SKILL/hook-dispatch/project_context.pl"
+  unreadable_out=$(perl "$UNREADABLE_SKILL/hook-sync.pl" \
+    "$UNREADABLE_PROJECT/.manifest/manifest.yaml" \
+    "$UNREADABLE_PROJECT/.zcode/config.json" 2>&1) && unreadable_rc=0 || unreadable_rc=$?
+  chmod 600 "$UNREADABLE_SKILL/hook-dispatch/project_context.pl"
+  [[ $unreadable_rc -ne 0 ]] || { echo "FAIL unreadable handler source did not abort"; fails=$((fails+1)); }
+  echo "$unreadable_out" | grep -q 'DEPLOY_FAILED: cannot copy handler root' \
+    || { echo "FAIL unreadable handler source did not report deployment failure: [$unreadable_out]"; fails=$((fails+1)); }
+  [[ ! -f "$UNREADABLE_PROJECT/.zcode/config.json" ]] \
+    || { echo "FAIL config written after incomplete handler deployment"; fails=$((fails+1)); }
+fi
+
 if [[ $fails -eq 0 ]]; then echo "OK: all hook-deploy tests passed"; else echo "FAILED: $fails test(s) failed"; exit 1; fi
