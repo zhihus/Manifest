@@ -53,7 +53,7 @@ jobs:
           node-version: 24
 
       - name: Install OpenSpec CLI
-        run: npm install --global @fission-ai/openspec@1.16.0
+        run: npm install --global @fission-ai/openspec@2.2.0
 
       - name: Run bilingual Todoing runbook regression checks
         run: bash scripts/test-todoing-runbook.sh
@@ -80,7 +80,7 @@ jobs:
         with:
           node-version: 24
       - name: Install OpenSpec CLI
-        run: npm install --global @fission-ai/openspec@1.16.0
+        run: npm install --global @fission-ai/openspec@2.2.0
       - name: Validate active OpenSpec changes
         run: openspec validate --all
       - name: Archive verified change

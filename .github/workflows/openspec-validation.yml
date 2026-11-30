@@ -55,7 +55,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install OpenSpec CLI
-        run: npm install --global @fission-ai/openspec@1.16.0
+        run: npm install --global @fission-ai/openspec@2.2.0
 
       - name: Check manifest-init installer regression
         run: bash scripts/test-manifest-init.sh
