@@ -17,7 +17,7 @@ CONTEXT_OVERRIDES=()
 usage() {
   echo "usage: install.sh [--project DIR] [--templates DIR] [--project-name NAME] [--purpose TEXT] [--tracks none|code|documentation|mixed] [--todoing enabled|disabled] [--openspec enabled|disabled] [--context-file ID=enabled|disabled ...] [--sync-hooks]" >&2
   echo "  --sync-hooks  run only the ZCode hook synchronization against an existing" >&2
-  echo "                .manifest/settings.yaml (explicit sync command; no install)" >&2
+  echo "                .manifest/manifest.yaml (explicit sync command; no install)" >&2
   exit 2
 }
 
@@ -135,7 +135,8 @@ LEGACY_CONFIG=$MK/manifest.yaml
 LEGACY_CHECKSUM=$MK/manifest.yaml.checksum
 config_exists=0
 [[ ! -e $MK || -d $MK ]] || fail MANIFEST_PATH_CONFLICT
-# Migrate only a valid legacy pair; ambiguous layouts are never guessed.
+
+# Migrate a legacy config only when its checksum is valid and new paths are absent.
 if [[ -e $LEGACY_CONFIG || -e $LEGACY_CHECKSUM ]]; then
   [[ ! -e $CONFIG && ! -e $CHECKSUM ]] || fail CONFIG_LAYOUT_CONFLICT
   [[ -f $LEGACY_CONFIG && -f $LEGACY_CHECKSUM ]] || fail LEGACY_CONFIG_INCOMPLETE
@@ -143,16 +144,7 @@ if [[ -e $LEGACY_CONFIG || -e $LEGACY_CHECKSUM ]]; then
   legacy_actual=$(sha256_of "$LEGACY_CONFIG")
   [[ $legacy_actual == "$legacy_expected" ]] || fail CHECKSUM_MISMATCH
   grep -q '^format_version: 1
-  tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
-  cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_COPY_FAILED; }
-  migrated_hash=$(sha256_of "$tmp_config")
-  echo "sha256sum:$migrated_hash" >"$tmp_checksum"
-  ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  ln "$tmp_checksum" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum" "$CONFIG"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  rm -f "$tmp_config" "$tmp_checksum"
-  [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
-  rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
-fi
+
 if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
@@ -363,19 +355,9 @@ if ((SYNC_FAILED)); then
 fi
 echo "INIT OK"
  "$LEGACY_CONFIG" || fail CONFIG_UNSUPPORTED
-  # Validate the legacy schema before removing its only original copy.
   for key in todoing openspec; do
     grep -A1 "^  $key:" "$LEGACY_CONFIG" | grep -Eq '^[[:space:]]+enabled: (true|false)
-  tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
-  cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_COPY_FAILED; }
-  migrated_hash=$(sha256_of "$tmp_config")
-  echo "sha256sum:$migrated_hash" >"$tmp_checksum"
-  ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  ln "$tmp_checksum" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum" "$CONFIG"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  rm -f "$tmp_config" "$tmp_checksum"
-  [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
-  rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
-fi
+
 if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
@@ -407,7 +389,7 @@ fi
 # only the ZCode hook synchronization. It never creates or rewrites the
 # Manifest configuration.
 if ((SYNC_HOOKS_ONLY)); then
-  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/settings.yaml; run init first"
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
   if ((SYNC_FAILED)); then
@@ -437,7 +419,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -458,15 +440,15 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
 
-  INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
+  INSTALLED+=(".manifest/manifest.yaml" ".manifest/manifest.yaml.checksum")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
@@ -589,16 +571,7 @@ echo "INIT OK"
   done
   for key in workflow_preflight git_hooks git_checks openspec_validation tests review_gate additional_gates; do
     grep -A1 "^  $key:" "$LEGACY_CONFIG" | grep -Eq '^[[:space:]]+enabled: (true|false)
-  tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
-  cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_COPY_FAILED; }
-  migrated_hash=$(sha256_of "$tmp_config")
-  echo "sha256sum:$migrated_hash" >"$tmp_checksum"
-  ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  ln "$tmp_checksum" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum" "$CONFIG"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  rm -f "$tmp_config" "$tmp_checksum"
-  [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
-  rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
-fi
+
 if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
@@ -630,7 +603,7 @@ fi
 # only the ZCode hook synchronization. It never creates or rewrites the
 # Manifest configuration.
 if ((SYNC_HOOKS_ONLY)); then
-  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/settings.yaml; run init first"
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
   if ((SYNC_FAILED)); then
@@ -660,7 +633,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -681,15 +654,15 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
 
-  INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
+  INSTALLED+=(".manifest/manifest.yaml" ".manifest/manifest.yaml.checksum")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
@@ -811,16 +784,7 @@ echo "INIT OK"
  || fail "CONFIG_INVALID: checks.$key.enabled"
   done
   if grep -q '^context_files:
-  tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
-  cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_COPY_FAILED; }
-  migrated_hash=$(sha256_of "$tmp_config")
-  echo "sha256sum:$migrated_hash" >"$tmp_checksum"
-  ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  ln "$tmp_checksum" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum" "$CONFIG"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  rm -f "$tmp_config" "$tmp_checksum"
-  [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
-  rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
-fi
+
 if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
@@ -852,7 +816,7 @@ fi
 # only the ZCode hook synchronization. It never creates or rewrites the
 # Manifest configuration.
 if ((SYNC_HOOKS_ONLY)); then
-  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/settings.yaml; run init first"
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
   if ((SYNC_FAILED)); then
@@ -882,7 +846,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -903,15 +867,15 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
 
-  INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
+  INSTALLED+=(".manifest/manifest.yaml" ".manifest/manifest.yaml.checksum")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
@@ -1033,16 +997,7 @@ echo "INIT OK"
  "$LEGACY_CONFIG"; then
     for key in "${CONTEXT_IDS[@]}"; do
       grep -A2 "^  $key:" "$LEGACY_CONFIG" | grep -Eq '^[[:space:]]+enabled: (true|false)
-  tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
-  cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_COPY_FAILED; }
-  migrated_hash=$(sha256_of "$tmp_config")
-  echo "sha256sum:$migrated_hash" >"$tmp_checksum"
-  ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  ln "$tmp_checksum" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum" "$CONFIG"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
-  rm -f "$tmp_config" "$tmp_checksum"
-  [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
-  rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
-fi
+
 if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
@@ -1074,7 +1029,7 @@ fi
 # only the ZCode hook synchronization. It never creates or rewrites the
 # Manifest configuration.
 if ((SYNC_HOOKS_ONLY)); then
-  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/settings.yaml; run init first"
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
   if ((SYNC_FAILED)); then
@@ -1104,7 +1059,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -1125,15 +1080,15 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
 
-  INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
+  INSTALLED+=(".manifest/manifest.yaml" ".manifest/manifest.yaml.checksum")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
@@ -1259,13 +1214,14 @@ echo "INIT OK"
   tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
   cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_COPY_FAILED; }
   migrated_hash=$(sha256_of "$tmp_config")
-  echo "sha256sum:$migrated_hash" >"$tmp_checksum"
+  printf 'sha256sum:%s\n' "$migrated_hash" >"$tmp_checksum"
   ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
   ln "$tmp_checksum" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum" "$CONFIG"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
   rm -f "$tmp_config" "$tmp_checksum"
   [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
   rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
 fi
+
 if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
@@ -1297,7 +1253,7 @@ fi
 # only the ZCode hook synchronization. It never creates or rewrites the
 # Manifest configuration.
 if ((SYNC_HOOKS_ONLY)); then
-  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/settings.yaml; run init first"
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
   if ((SYNC_FAILED)); then
@@ -1327,7 +1283,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -1348,15 +1304,15 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
 
-  INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
+  INSTALLED+=(".manifest/manifest.yaml" ".manifest/manifest.yaml.checksum")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
