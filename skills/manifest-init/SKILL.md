@@ -13,8 +13,8 @@ Use when the user asks to connect, initialize, install, or repair Manifest, or t
 - Ordinary project changes require both Todoing and OpenSpec. If either is disabled, missing, or incompatible, stop before changing project files. Never fall back to Todoing-only or OpenSpec-only task management.
 - Existing projects are inspected first. Existing valid files, settings, OpenSpec configuration and Todoing data are preserved byte-for-byte; only missing independent artifacts may be added.
 - Never archive, replace, merge, or delete a conflicting user file automatically.
-- Never rewrite an existing `.manifest/manifest.yaml` or checksum. Existing configurations are not migrated automatically.
-- Verify checksum and schema before any write. Stop on mismatch, missing checksum, malformed switches or unsupported legacy format.
+- Never rewrite an existing `.manifest/settings.yaml` or checksum outside the explicit installer migration. The installer migrates a valid legacy `.manifest/manifest.yaml` pair only when the new paths are absent; ambiguous or damaged layouts are a hard stop.
+- Verify checksum and schema before any write. Stop on mismatch, missing checksum, malformed switches or unsupported format. Legacy filename migration is checksum-verified, byte-preserving and removes the old pair only after the new pair is verified.
 - Hook synchronization: when the configuration has a `hooks:` section, init/update synchronizes the effective hook set into `.zcode/config.json` (object-valued `hooks.events`, dispatcher command plus stable hook-ID argument, no custom ZCode metadata fields). A configuration without a `hooks:` section is left untouched; enabling hooks requires an explicit migration.
 - `--sync-hooks` runs only hook synchronization against an existing configuration; it never creates or rewrites Manifest configuration.
 - Hook synchronization is idempotent and fail-closed: on abort it writes nothing to ZCode configuration. No daemon or background process is started; ZCode reads hook configuration at session start, so changes apply on a new session or `/reload`, and new or modified hooks require manual Trust.
@@ -55,7 +55,7 @@ Choose exactly one procedure:
 Use this mode when the project is already connected and the user asks to prepare, start, update, review, complete, or cancel project work.
 
 1. Do not rerun the installer for ordinary task work.
-2. Verify `.manifest/manifest.yaml` and its checksum. Require both `components.todoing.enabled: true` and `components.openspec.enabled: true`; otherwise stop without modifying project files.
+2. Verify `.manifest/settings.yaml` and its checksum. Require both `components.todoing.enabled: true` and `components.openspec.enabled: true`; otherwise stop without modifying project files.
 3. Verify Project ID, existing Todoing config/store, compatible Todoing binary and OpenSpec CLI. If bootstrap is incomplete, follow `references/todoing-bootstrap.md` only when the user explicitly asks to initialize Todoing.
 4. Read and follow `references/todoing-agent-workflow.md` for every task lifecycle operation.
 5. Do not copy the packaged workflow reference into project context files or enable any context-file switches. It is an agent skill reference, not a project template.
