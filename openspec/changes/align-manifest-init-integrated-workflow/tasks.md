@@ -68,19 +68,20 @@
 ## 4. OpenSpec contract and validation
 
 - [x] fr-4.1-align-permanent-manifest-init-spec
-  Update `openspec/specs/manifest-init/spec.md` to change the new-project
-  OpenSpec default to true and define the integrated Todoing/OpenSpec
-  workflow. Preserve existing configuration immutability and optional
-  control/context-file defaults.
+  Add a MODIFIED/ADDED delta for the `manifest-init` capability under this
+  change's `specs/manifest-init/spec.md`. Change the new-project OpenSpec
+  default to true and define the integrated Todoing/OpenSpec workflow. Do not
+  edit permanent specs before the change is archived; preserve existing
+  configuration immutability and optional control/context-file defaults.
   Stop: permanent capability requirements match this change and the installer.
   Maps to scenarios: New project defaults; One global task maps to one change
 
 - [x] fr-4.2-align-feature-settings-spec
   Add a spec delta for `manifest-feature-settings` so the component default
   and disabled-component behavior match the approved integrated workflow.
-  Stop: the new change has explicit MODIFIED requirements and scenarios for
-  both enabled defaults, independent overrides, disabled-component blocking,
-  and existing-config preservation.
+  Stop: the new change has explicit ADDED requirements and scenarios for both
+  enabled defaults, independent overrides, and disabled-component blocking.
+  Existing-config preservation remains specified by the manifest-init delta.
   Maps to scenarios: New project defaults; Required components unavailable; Existing configuration
 
 - [x] fr-4.3-verify-the-change
