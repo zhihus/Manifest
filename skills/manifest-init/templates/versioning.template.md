@@ -1,36 +1,27 @@
 # VERSIONING.md
 
-## Format
+## Source and format
+- VERSION is the single source of truth; exactly one X.Y.Z value per line.
+- Git tags carry development/final status. Do not put a suffix in VERSION.
+- Released versions must never be decreased or reused.
 
-* `X.Y.Z` (SemVer).
-* If enabled: `X.Y.Z-{alpha|beta|rc}.N`.
+## Version bump policy
+Classify accumulated changes since the previous final release:
+- Breaking change: major.
+- Backward-compatible feature: minor.
+- Compatible bug fix: patch.
+- Mixed changes: highest required level.
+- Documentation-only, test-only, refactoring, or internal maintenance without user-visible behavior/compatibility impact: no bump.
+- Commit count and elapsed time never determine a bump.
 
-## Source
+For 0.y.z projects, breaking changes and new public functionality increment y; compatible fixes increment z. Reset lower components to zero. Record the decision and rationale. A bump is explicit, not automatic for every commit.
 
-* `VERSION` is the single source of truth.
-* One version per line, no comments.
-* No independent versions elsewhere.
-* Released versions cannot be decreased or reused.
+## Development checkpoints
+- Verified commits on develop may receive immutable annotated tags vX.Y.Z-dev.N.
+- X.Y.Z must match VERSION; N is the next unused positive integer for that base.
+- Checkpoints are technical references, not user releases. Do not create GitHub Releases for them.
 
-## Bump
-
-* Breaking → major.
-* Feature → minor.
-* Bugfix/compatible → patch.
-* Mixed → highest.
-* Increment selected component; reset lower components to `0`.
-* Update `VERSION` and follow `COMMIT_RULES.md`.
-
-## Pre-release
-
-* Same stage → increment `N`.
-* New stage → `N=1`.
-* Allowed progression: `alpha` → `beta` → `rc`; stages may be skipped.
-* Major/minor/patch bump → `alpha.1`.
-* Pre-release may become final directly.
-* Pre-release < final release.
-
-## Consumers
-
-* Consumers derive the version from `VERSION`.
-* Platform/build metadata must not define an independent version.
+## Final user releases
+- An approved release receives an immutable annotated tag vX.Y.Z on master.
+- The final tag uses the same base version as VERSION.
+- Consumers derive the base version from VERSION; build metadata must not define another version.

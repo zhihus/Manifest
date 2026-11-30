@@ -1,0 +1,46 @@
+name: Versioning and tag safety
+
+on:
+  push:
+    branches:
+      - develop
+      - 'feature/**'
+    paths:
+      - "VERSION"
+      - "VERSIONING.md"
+      - "releases.md"
+      - "scripts/versioning.py"
+      - "scripts/test-versioning.py"
+      - "skills/manifest-init/templates/versioning.template.md"
+      - "skills/manifest-init/templates/code-releases.template.md"
+      - ".github/workflows/versioning.yml"
+  pull_request:
+    branches: [develop]
+    paths:
+      - "VERSION"
+      - "VERSIONING.md"
+      - "releases.md"
+      - "scripts/versioning.py"
+      - "scripts/test-versioning.py"
+      - "skills/manifest-init/templates/versioning.template.md"
+      - "skills/manifest-init/templates/code-releases.template.md"
+      - ".github/workflows/versioning.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tag safety tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run versioning tests
+        run: python scripts/test-versioning.py
