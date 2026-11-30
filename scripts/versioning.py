@@ -73,6 +73,15 @@ def all_tags(root: Path) -> list[str]:
     return run_git(root, "tag", "--list").splitlines()
 
 
+def sync_remote_tags(root: Path) -> None:
+    remotes = run_git(root, "remote").splitlines()
+    if not remotes:
+        return
+    if "origin" not in remotes:
+        raise VersioningError("Remote origin is missing; cannot verify shared tag sequence")
+    run_git(root, "fetch", "--tags", "--no-recurse-submodules", "origin")
+
+
 def preflight(root: Path, kind: str) -> tuple[str, str, str]:
     version = read_version(root)
     branch = current_branch(root)
@@ -106,6 +115,7 @@ def preflight(root: Path, kind: str) -> tuple[str, str, str]:
 
 def create_tag(root: Path, kind: str, confirm: bool) -> None:
     require_clean_worktree(root)
+    sync_remote_tags(root)
     version, head, tag = preflight(root, kind)
     if kind == "release" and not confirm:
         raise VersioningError("Final release requires --confirm-user-release after explicit user approval")
