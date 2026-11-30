@@ -23,6 +23,7 @@ this file is its translation.
 | `mktemp` | unique temp files and directories (collision safety) | manifest-init.sh, verify.sh, test-manifest-init.sh, test-portability.sh | coreutils / Git for Windows / macOS |
 | `awk` | checksum output parsing, fixture generation in verify.sh | manifest-init.sh, verify.sh | base system install; only portable constructs used |
 | `cmp` | byte comparison of installed files against renders | manifest-init.sh, test-manifest-init.sh | coreutils / Git for Windows / macOS |
+| `diff` | file comparison: verify that migration only adds lines (no removals) | test-hook-migrate.sh | part of diffutils / Git for Windows / macOS |
 | `date` | config creation date `created=` | manifest-init.sh (`date +%F`, locale-independent) | base system install |
 | `grep`, `sed` | leftover-placeholder checks, output filtering | all infrastructure scripts and tests | portable constructs only (no GNU-only flags) |
 | `find` | project type analysis (code files, docs/) | manifest-init.sh (`analyze_project`), verify.sh, test-portability.sh | POSIX flags without GNU-only extensions |

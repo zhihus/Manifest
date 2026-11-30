@@ -23,6 +23,7 @@
 | `mktemp` | уникальные временные файлы и каталоги (защита от коллизий) | manifest-init.sh, verify.sh, test-manifest-init.sh, test-portability.sh | входит в coreutils / Git for Windows / macOS |
 | `awk` | разбор вывода checksum, генерация fixture в verify.sh | manifest-init.sh, verify.sh | входит в базовый состав систем; BSD/GNU совместимость по используемым конструкциям |
 | `cmp` | байтовое сравнение установленных файлов с рендером | manifest-init.sh, test-manifest-init.sh | coreutils / Git for Windows / macOS |
+| `diff` | сравнение файлов: проверка, что миграция только добавляет строки (без удалений) | test-hook-migrate.sh | входит в diffutils / Git for Windows / macOS |
 | `date` | дата создания конфигурации `created=` | manifest-init.sh (`date +%F`, локаленезависимо) | базовый состав систем |
 | `grep`, `sed` | проверка остаточных placeholder'ов, фильтрация вывода | все инфраструктурные скрипты и тесты | используются только в переносимых конструкциях (без GNU-only флагов) |
 | `find` | анализ типа проекта (кодовые файлы, docs/) | manifest-init.sh (`analyze_project`), verify.sh, test-portability.sh | POSIX-флаги без GNU-only расширений |
