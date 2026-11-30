@@ -27,8 +27,8 @@
 # and passed through unchanged when valid (it is the sole protocol channel).
 # Diagnostics go to stderr only.
 #
-# Core modules only (JSON::PP, File::Spec, POSIX, IPC::Open2). No new runtime
-# package is introduced.
+# Core modules only (JSON::PP, File::Spec, POSIX, IPC::Open2, Time::HiRes).
+# No new runtime package is introduced.
 
 use strict;
 use warnings;
@@ -240,16 +240,34 @@ my $perl = $^X;    # current perl interpreter
 
 my $timed_out = 0;
 my $child_pid;
+my $is_windows = ($^O eq 'MSWin32') ? 1 : 0;
 local $SIG{ALRM} = sub {
     $timed_out = 1;
-    # KILL (SIGKILL) is the reliable timeout kill: on Windows it maps to
-    # TerminateProcess (immediate), and on POSIX it is uncatchable. TERM is
-    # unreliable on Windows (the child is not terminated promptly).
-    kill('KILL', $child_pid) if defined $child_pid;
+    return unless defined $child_pid;
+    if ($is_windows) {
+        # taskkill /T terminates the complete descendant tree. List-form
+        # system avoids shell interpolation; /F is required for a hard timeout.
+        system('taskkill', '/PID', "$child_pid", '/T', '/F');
+        kill('KILL', $child_pid); # fallback if taskkill is unavailable
+    } else {
+        # The launcher calls setsid() before exec, making its PID the process
+        # group/session ID. A negative PID targets every handler descendant.
+        kill('KILL', -$child_pid);
+        kill('KILL', $child_pid); # defensive fallback for the group leader
+    }
 };
 
 my ($out_fh, $in_fh);
-$child_pid = IPC::Open2::open2($out_fh, $in_fh, $perl, $canon_path);
+if ($is_windows) {
+    # Windows has no POSIX process groups; timeout uses taskkill /T /F.
+    $child_pid = IPC::Open2::open2($out_fh, $in_fh, $perl, $canon_path);
+} else {
+    # Establish a dedicated session/process group BEFORE executing the handler,
+    # so descendants inherit a group that can be killed atomically on timeout.
+    my $launcher = 'use POSIX (); POSIX::setsid() or die "setsid failed: $!\\n"; '
+                 . 'exec {$^X} $^X, $ARGV[0] or die "exec failed: $!\\n";';
+    $child_pid = IPC::Open2::open2($out_fh, $in_fh, $perl, '-e', $launcher, '--', $canon_path);
+}
 if (!$child_pid) {
     die_fail('SPAWN_FAILED', "cannot spawn handler: $!");
 }
