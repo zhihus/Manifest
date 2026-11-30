@@ -1,3 +1,5 @@
+> This change currently contains the approved design and implementation plan only. No implementation task is complete.
+
 ## 1. Canonical schema
 
 - [ ] FR 1.1 Define and document the complete v2 schema, defaults, setting descriptions, ownership boundaries, and exact key paths. Reconcile all current contradictions, especially Todoing/OpenSpec defaults and hook defaults.
