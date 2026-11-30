@@ -50,8 +50,23 @@ A final release MUST use an immutable annotated vX.Y.Z tag on master. It MUST ma
 ### Requirement: Curated user-facing release notes
 Every GitHub user release MUST describe accumulated user-visible capabilities, behavior changes, fixes, breaking changes, and migration requirements. Notes MUST NOT consist solely of raw commit messages. Development checkpoint tags MUST NOT create GitHub Releases.
 
+#### Scenario: Release notes summarize user impact
+- WHEN a final user release is prepared
+- THEN its notes summarize the approved changes and relevant user actions
+- AND empty sections are omitted rather than filled with commit lists
+
 ### Requirement: Immutable and non-reusable tags
 Published tags MUST NOT be moved, overwritten, or reused. A collision MUST stop the process and require a new sequence or version.
 
+#### Scenario: Tag name already exists
+- WHEN the requested checkpoint or final tag already exists
+- THEN the process reports the existing tag and refuses to change it
+- AND no tag is created, deleted, or moved
+
 ### Requirement: Safe version and branch consistency
 Before creating any tag, the process MUST verify current branch, commit ancestry, VERSION, tag format, and uniqueness. If any check is inconclusive, it MUST stop without modifying repository refs.
+
+#### Scenario: Branch or version precondition fails
+- WHEN the current branch is not permitted, VERSION is malformed, or required ancestry cannot be proven
+- THEN the process reports the failed precondition
+- AND no repository ref is modified
