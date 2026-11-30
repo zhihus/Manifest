@@ -178,8 +178,10 @@ See proposal.md for motivation. The relevant current state:
      serialization of `{ tool_name, tool_input }` and tests each pattern against
      that single string. A category matches if any of its patterns matches; the
      call is denied if any category matches. This covers nested arguments
-     (canonical JSON flattens them) with a single deterministic string and O(
-     patterns × length) work — no per-field logic, no backtracking explosion.
+     (canonical JSON flattens them) with one deterministic string and no per-field ambiguity. Runtime is not
+     guaranteed to be linear: Perl regular expressions can backtrack
+     catastrophically. ReDoS is controlled by the input caps, a between-pattern
+     time budget, and the dispatcher's hard process timeout (Decision 11).
      *Alternative considered:* per-field matching (test each `tool_input` key
      separately). Rejected because it is ambiguous about which fields to check
      and does not cover nested arguments uniformly.
@@ -220,44 +222,39 @@ See proposal.md for motivation. The relevant current state:
     tampered policy (the checksum catches it). No new protection mechanism is
     introduced — the existing write guard and checksum are reused.
 
-11. **ReDoS and overload protection: bounded input, bounded time, fail closed.**
-    A user-authored pattern is a Perl-compatible regular expression tested
-    against the canonical JSON of `{ tool_name, tool_input }`; a crafted
-    `tool_input` can trigger catastrophic backtracking (ReDoS) or simply make
-    matching slow. The handler therefore enforces three bounds, each of which
-    fails closed (`deny` with a safe diagnostic, never `allow`):
+11. **ReDoS and overload protection: bounded input, cooperative budget,
+    hard process backstop, fail closed.** Perl-compatible regular expressions
+    can exhibit catastrophic backtracking; successful regex compilation does
+    NOT bound runtime or guarantee O(patterns × input length). The handler
+    applies these fixed limits:
 
-    - **Input size bound.** Before any pattern is evaluated, the handler
-      computes the length of the canonical JSON match target. If it exceeds a
-      fixed limit of **1 MiB (1048576 bytes)**, the handler denies the call
-      immediately. This is a cheap first-line cap so a huge input is never even
-      attempted against the patterns.
-    - **Matching time budget.** The handler enforces a fixed total matching
-      budget of **1000 ms** (wall clock, measured across the whole matching
-      phase and checked between patterns). If the cumulative time exceeds the
-      budget, the handler stops matching and denies the call. This catches
-      cumulative slowness and a slow pattern that does return.
-    - **Dispatcher process timeout (backstop).** A single pattern can hang
-      *inside* the regex engine and never return control to the budget check,
-      so the budget alone cannot bound it. The hook's `timeout_ms` is set to
-      **5000 ms** (comfortably larger than the 1000 ms budget, so the budget
-      fires first in the normal case). The existing dispatcher enforces
-      `timeout_ms` and terminates the handler's entire process tree
-      (`taskkill /T` on Windows, `kill` elsewhere), then returns a non-zero
-      status; ZCode's `onError: "deny"` then denies the operation. This is the
-      backstop that guarantees a single hung regex cannot block the hook beyond
-      the configured timeout.
+    - **Raw input bound.** Read stdin incrementally, retaining at most
+      1048577 bytes. If more than **1 MiB (1048576 bytes)** is received, stop
+      reading and deny before JSON decoding. This prevents an unbounded stdin
+      payload from being fully buffered or decoded.
+    - **Canonical target bound.** After decoding the bounded input and
+      serializing `{ tool_name, tool_input }` with canonical `JSON::PP`, measure
+      its UTF-8 byte length. If it exceeds **1 MiB (1048576 bytes)**, deny
+      before evaluating any pattern. The raw-input and canonical-target limits
+      are independent; both must pass.
+    - **Matching time budget.** Enforce a fixed **1000 ms** cumulative
+      wall-clock budget for the matching phase, checking elapsed time between
+      patterns. This is cooperative: it can stop further evaluation after a
+      pattern returns, but CANNOT interrupt a regex currently executing and is
+      NOT a per-pattern timeout or a hard upper bound.
+    - **Dispatcher process timeout (hard backstop).** Set the hook's
+      `timeout_ms` to **5000 ms**. The existing dispatcher enforces this
+      process timeout and terminates the handler process tree; it then returns
+      non-zero and ZCode's `onError: "deny"` denies the operation. This is the
+      hard backstop for a regex stuck in catastrophic backtracking and for
+      other handler stalls, subject to the dispatcher's timeout contract.
 
-    Exceeding any bound — the size limit, the matching budget, or the dispatcher
-    timeout — results in a `deny`, never an `allow`. The handler never emits
-    `allow` on a bound violation, and the dispatcher never propagates an
-    `allow` on a timeout. The bounds are fixed handler constants (not
-    user-configurable), so the policy format is unchanged. *Alternative
-    considered:* a per-pattern timeout via a separate process or signal.
-    Rejected because it adds a runtime dependency and complexity; the three
-    bounds above already guarantee fail-closed with only core Perl and the
-    existing dispatcher.
-
+    Every detected size or budget violation MUST deny, never allow. If a
+    running regex does not return, the 5000 ms dispatcher timeout MUST cause a
+    fail-closed denial. The 1000 ms cooperative budget MUST NOT be described as
+    protection against an individual regex that has not returned. Limits are
+    fixed handler/registration constants, not user-configurable; the policy
+    format is unchanged.
 ## Risks / Trade-offs
 
 - [Pattern-based detection has false positives and false negatives] → The
@@ -288,12 +285,12 @@ See proposal.md for motivation. The relevant current state:
   `onError: "deny"` still blocks the operation (fail-closed); the agent gets
   ZCode's generic denial rather than a Manifest diagnostic. This is acceptable
   because the dangerous call is still blocked.
-- [A crafted `tool_input` can trigger ReDoS or slow matching] → The handler
-  bounds the input (1 MiB size cap), bounds the matching time (1000 ms budget
-  checked between patterns), and relies on the dispatcher's 5000 ms process
-  timeout as the backstop for a single hung regex (Decision 11). Every bound
-  fails closed (`deny`), so a slow or malicious input can never allow a
-  dangerous call and cannot block the hook beyond the configured timeout.
+- [A crafted `tool_input` or regex can trigger excessive work] → Stdin is
+  capped at 1 MiB before decoding; the canonical target is separately capped at
+  1 MiB. The 1000 ms budget is cooperative and checked only between patterns,
+  so it cannot interrupt catastrophic backtracking inside one regex. The
+  dispatcher's 5000 ms process timeout is the hard fail-closed backstop
+  (Decision 11); Perl regex matching is not claimed to be linear.
 - [The 1 MiB size cap can false-positive on a legitimate large write] → The
   cap is a first-line overload guard, not a policy rule; a legitimate large
   write that exceeds it is denied fail-closed, which is the safe default. The

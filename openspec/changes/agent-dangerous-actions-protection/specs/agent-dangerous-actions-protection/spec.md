@@ -194,49 +194,69 @@ command-line arguments by default.
 
 ### Requirement: ReDoS and overload protection
 
-The system MUST protect the interception handler from regular-expression
-denial-of-service (ReDoS) and from excessive load when matching a tool call
-against the policy patterns. The handler MUST bound the matching input and the
-matching time, and MUST fail closed on any bound violation. Specifically:
+The system MUST bound the amount of tool-call input processed by the handler
+and MUST fail closed on every size or time limit. Perl-compatible regular
+expressions can backtrack catastrophically; successful regex compilation MUST
+NOT be treated as a runtime bound or as a guarantee of linear complexity.
+Specifically:
 
-- **Input size bound.** Before evaluating any pattern, the handler MUST compute
-  the length of the canonical JSON match target (`{ tool_name, tool_input }`).
-  If it exceeds a fixed limit of **1 MiB (1048576 bytes)**, the handler MUST
-  deny the call immediately, without evaluating any pattern.
-- **Matching time budget.** The handler MUST enforce a fixed total matching
-  budget of **1000 ms** (wall clock, measured across the matching phase and
-  checked between patterns). If the cumulative matching time exceeds the
-  budget, the handler MUST stop matching and deny the call.
-- **Dispatcher process timeout (backstop).** The hook's `timeout_ms` MUST be
-  set to **5000 ms**. The dispatcher MUST enforce this timeout and terminate
-  the handler's entire process tree, then return a non-zero status; ZCode's
-  `onError: "deny"` MUST then deny the operation. This backstop MUST guarantee
-  that a single pattern that hangs inside the regex engine cannot block the
-  hook beyond the configured timeout.
+- **Raw input bound.** The handler MUST read stdin incrementally and MUST NOT
+  buffer more than **1 MiB (1048576 bytes)**. It MUST detect an oversized
+  payload by reading at most one byte beyond the limit and MUST deny before
+  JSON decoding if raw input exceeds 1 MiB.
+- **Canonical target bound.** After decoding the bounded input and constructing
+  the canonical JSON serialization of `{ tool_name, tool_input }`, the handler
+  MUST measure its UTF-8 byte length. If it exceeds **1 MiB (1048576 bytes)**,
+  the handler MUST deny before evaluating any pattern. The raw-input and
+  canonical-target bounds are independent and both MUST be enforced.
+- **Cooperative matching budget.** The handler MUST enforce a fixed cumulative
+  wall-clock budget of **1000 ms** for the matching phase, checking elapsed
+  time between patterns. This budget can stop evaluation after a pattern
+  returns; it MUST NOT be represented as a per-pattern timeout or as a hard
+  bound on a regex currently executing.
+- **Dispatcher hard backstop.** The hook's `timeout_ms` MUST be **5000 ms**.
+  The dispatcher MUST enforce the process timeout and terminate the handler's
+  process tree, then return a non-zero status; ZCode's `onError: "deny"` MUST
+  deny the operation. This is the hard backstop for a regex stuck in
+  catastrophic backtracking and for other handler stalls.
 
-Exceeding any bound — the size limit, the matching budget, or the dispatcher
-timeout — MUST result in a `deny`, never an `allow`. The handler MUST NOT emit
-`allow` on a bound violation, and the dispatcher MUST NOT propagate an `allow`
-on a timeout. The bounds MUST be fixed handler constants (not user-configurable)
-so that the policy format is unchanged.
+Exceeding either size limit or the cooperative matching budget MUST result in
+`deny`, never `allow`. If a regex does not return before the dispatcher
+timeout, the dispatcher timeout MUST result in a fail-closed denial. The
+1000 ms budget MUST NOT be claimed to interrupt an in-progress regex. All
+limits MUST be fixed constants, not user-configurable, so the policy format is
+unchanged.
 
-#### Scenario: Oversized input is denied
+#### Scenario: Oversized raw input is denied before decoding
 
-- **WHEN** the canonical JSON of `{ tool_name, tool_input }` exceeds 1 MiB
-- **THEN** the handler denies the call before evaluating any pattern
+- **WHEN** stdin contains more than 1 MiB
+- **THEN** the handler stops reading after detecting the first byte over the
+  limit
+- **AND** denies before JSON decoding or regex evaluation
 - **AND** the call does not execute
 
-#### Scenario: Matching exceeds the time budget
+#### Scenario: Canonical target exceeds the size limit
 
-- **WHEN** the cumulative matching time exceeds the 1000 ms budget
-- **THEN** the handler stops matching and denies the call
+- **WHEN** raw input is within 1 MiB but the canonical JSON of
+  `{ tool_name, tool_input }` exceeds 1 MiB
+- **THEN** the handler denies before evaluating any pattern
 - **AND** the call does not execute
 
-#### Scenario: A single hung regex cannot block the hook
+#### Scenario: Matching exceeds the cooperative time budget
 
-- **WHEN** a single pattern hangs inside the regex engine and never returns
-- **THEN** the dispatcher's 5000 ms timeout terminates the handler's process tree
-- **AND** the dispatcher returns a non-zero status and ZCode denies the operation
+- **WHEN** cumulative matching time exceeds the 1000 ms budget between
+  completed pattern evaluations
+- **THEN** the handler stops evaluating further patterns and denies the call
+- **AND** the call does not execute
+
+#### Scenario: A single regex stalls inside the regex engine
+
+- **WHEN** a single pattern does not return because of catastrophic
+  backtracking
+- **THEN** the cooperative 1000 ms budget is not relied on to interrupt it
+- **AND** the dispatcher's 5000 ms timeout terminates the handler process tree
+- **AND** the dispatcher returns a non-zero status and ZCode denies the
+  operation
 - **AND** the call does not execute
 
 ### Requirement: Project root resolution

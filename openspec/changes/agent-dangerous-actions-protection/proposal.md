@@ -34,10 +34,12 @@ Git/`context-files-guard` integration, and the audit journal to follow-up work.
   against the category patterns (each pattern is tested against the canonical
   JSON of `{ tool_name, tool_input }`). It returns a strict JSON decision. On a
   match it returns `permissionDecision: "deny"` with the configured refusal
-  message; on no match it returns `allow`. It is protected against ReDoS and
-  overload: it bounds the match target (1 MiB) and the matching time (1000 ms
-  budget), and the hook's `timeout_ms` (5000 ms) is the dispatcher-enforced
-  backstop for a hung regex; every bound fails closed. On a policy read/parse
+  message; on no match it returns `allow`. It is protected against oversized input and excessive matching time: stdin is
+  read with a 1 MiB byte cap before JSON decoding, and the canonical match
+  target is independently capped at 1 MiB before regex evaluation. A 1000 ms
+  cumulative matching budget is checked between patterns; it cannot interrupt a
+  regex already executing. The hook's `timeout_ms` (5000 ms) is the dispatcher-
+  enforced hard backstop for a hung regex. Every limit fails closed. On a policy read/parse
   error or any bound violation it fails closed (deny with a safe diagnostic).
 - The **refusal message is stored in the Manifest configuration** so it can be
   edited without touching the handler. The default message tells the agent that
