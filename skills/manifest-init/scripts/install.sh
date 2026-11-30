@@ -17,7 +17,7 @@ CONTEXT_OVERRIDES=()
 usage() {
   echo "usage: install.sh [--project DIR] [--templates DIR] [--project-name NAME] [--purpose TEXT] [--tracks none|code|documentation|mixed] [--todoing enabled|disabled] [--openspec enabled|disabled] [--context-file ID=enabled|disabled ...] [--sync-hooks]" >&2
   echo "  --sync-hooks  run only the ZCode hook synchronization against an existing" >&2
-  echo "                .manifest/manifest.yaml (explicit sync command; no install)" >&2
+  echo "                .manifest/settings.yaml (explicit sync command; no install)" >&2
   exit 2
 }
 
@@ -134,6 +134,7 @@ CHECKSUM=$MK/settings.yaml.sha256
 LEGACY_CONFIG=$MK/manifest.yaml
 LEGACY_CHECKSUM=$MK/manifest.yaml.checksum
 config_exists=0
+[[ ! -e $MK || -d $MK ]] || fail MANIFEST_PATH_CONFLICT
 # Migrate only a valid legacy pair; ambiguous layouts are never guessed.
 if [[ -e $LEGACY_CONFIG || -e $LEGACY_CHECKSUM ]]; then
   [[ ! -e $CONFIG && ! -e $CHECKSUM ]] || fail CONFIG_LAYOUT_CONFLICT
