@@ -1,1 +1,1 @@
-{"type": "process", "command": "manifest-hook-dispatch", "args": ["write_guard/manifest_config_write_guard"], "enabled": true, "onError": "deny"}
+{"type": "process", "command": "manifest-hook-dispatch", "args": ["write_guard/manifest_config_write_guard", "60000"], "enabled": true, "onError": "deny"}
