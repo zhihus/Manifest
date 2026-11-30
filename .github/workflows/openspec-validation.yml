@@ -87,12 +87,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not set WSL2 as the default version: $LASTEXITCODE" }
           wsl.exe --install --web-download -d Ubuntu --no-launch
           if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu installation failed: $LASTEXITCODE" }
-          $launcher = Get-Command ubuntu.exe -ErrorAction SilentlyContinue
-          if (-not $launcher) { throw "Ubuntu launcher was not found after WSL installation" }
-          & $launcher.Source install --root
-          if ($LASTEXITCODE -ne 0) { throw "Ubuntu first-run initialization failed: $LASTEXITCODE" }
           $distros = wsl.exe --list --quiet
           if (-not ($distros -match "Ubuntu")) { throw "Ubuntu WSL distribution is not registered" }
+          wsl.exe --distribution Ubuntu --user root --exec bash -lc "id -u"
+          if ($LASTEXITCODE -ne 0) { throw "Could not start Ubuntu WSL2 as root: $LASTEXITCODE" }
 
       - name: Run Manifest regression tests inside WSL2 Ubuntu
         shell: pwsh
