@@ -41,7 +41,7 @@ Role agents MUST NOT have access to Bash, shell, terminal, process execution, sc
 
 ### Requirement: Protected Todoing and control state
 
-Role agents MUST NOT read or modify the Todoing store, lock state, Orchestrator runtime secrets, Manifest security configuration, ZCode hook configuration, or role-profile definitions. The guard MUST cover every supported read/write tool capable of accessing these paths.
+Role agents MUST NOT read or modify the Todoing store, lock state, Orchestrator runtime secrets, Manifest security configuration, ZCode hook configuration, or role-profile definitions. The guard MUST cover every supported read/write tool capable of accessing these paths and MUST reject canonical-path escapes through symlinks or reparse points.
 
 #### Scenario: Protected store access
 - GIVEN a role agent requests read or write access to .todoing or lock state
@@ -67,9 +67,37 @@ The system MUST validate the subagent dispatch schema, approved role ID, effecti
 - WHEN the dispatch gate evaluates it
 - THEN the dispatch is denied
 
+### Requirement: Orchestrator validates delegated requests
+
+Role-agent output MUST be treated as untrusted advice, not as authorization to perform Todoing operations. The Orchestrator MUST independently validate user approval, task identity, current state, lock ownership, and operation preconditions before constructing a Todoing request.
+
+#### Scenario: Role proposes task cancellation
+- GIVEN a role agent recommends cancelling a task
+- WHEN the Orchestrator processes the recommendation
+- THEN it does not call task.cancel without explicit user confirmation
+
+#### Scenario: Role proposes task mutation
+- GIVEN a role agent returns a Todoing command or raw API payload
+- WHEN the Orchestrator considers the proposed operation
+- THEN it discards the raw request and constructs a new request only if the workflow contract permits it
+
+### Requirement: Workspace profile installation preserves settings
+
+Manifest MUST install role profiles only into the workspace-level .zcode/agents/ directory and only through explicit setup. It MUST NOT modify user-level subagent definitions or overwrite foreign workspace profiles. A profile name collision MUST stop installation and require an explicit resolution.
+
+#### Scenario: Existing foreign profile
+- GIVEN a workspace already contains a profile with the target name
+- WHEN Manifest installs role profiles
+- THEN it preserves the existing profile and reports the collision
+
+#### Scenario: User-level profile preservation
+- GIVEN user-level subagent definitions exist
+- WHEN Manifest installs workspace profiles
+- THEN user-level definitions remain unchanged
+
 ### Requirement: Fail-closed enforcement
 
-Missing or invalid role profiles, unknown tools, unrestricted inheritance, unavailable hooks, malformed protocol output, timeout, or guard failure MUST prevent role dispatch or deny the affected operation. Instructions and actor_id MUST NOT be treated as technical enforcement.
+Missing or invalid role profiles, unknown tools, unrestricted inheritance, unavailable hooks, malformed protocol output, timeout, or guard failure MUST prevent role dispatch or deny the affected operation. The relevant PreToolUse hooks MUST set onError to deny. Instructions and actor_id MUST NOT be treated as technical enforcement.
 
 #### Scenario: Guard failure
 - GIVEN the enforcement hook times out or returns invalid output
