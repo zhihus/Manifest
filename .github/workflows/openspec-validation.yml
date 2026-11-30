@@ -15,6 +15,8 @@ on:
       - "workflow/README.*"
       - "scripts/test-todoing-runbook.sh"
       - "scripts/test-todoing-config.py"
+      - "scripts/test-manifest-init.sh"
+      - "skills/manifest-init/**"
       - ".github/workflows/openspec-validation.yml"
   pull_request:
     branches: [develop]
@@ -23,6 +25,8 @@ on:
       - "openspec-rules.md"
       - "workflow/README.*"
       - "scripts/test-todoing-runbook.sh"
+      - "scripts/test-manifest-init.sh"
+      - "skills/manifest-init/**"
       - ".github/workflows/openspec-validation.yml"
 
 permissions:
@@ -47,6 +51,9 @@ jobs:
 
       - name: Install OpenSpec CLI
         run: npm install --global @fission-ai/openspec@1.16.0
+
+      - name: Check manifest-init installer regression
+        run: bash scripts/test-manifest-init.sh
 
       - name: Check bilingual Todoing runbook contract
         run: bash scripts/test-todoing-runbook.sh
