@@ -1,25 +1,29 @@
 # releases.md
 
 ## Branches
+- develop — ongoing development and integration.
+- master — verified, approved user-release state.
 
-* `develop` — all development (including documentation projects).
-* `master` — approved documents / release-ready.
-* OpenSpec change: branch name replicates the OpenSpec task name (see `open-spec-rules.template.md`).
+## Technical development checkpoint
+1. Verify develop and ensure the worktree is clean.
+2. Confirm VERSION and the next unused checkpoint sequence.
+3. Create an annotated tag vX.Y.Z-dev.N on the exact develop commit.
+4. Push the tag when it must be shared.
+5. Do not create a GitHub Release for a checkpoint.
 
-## Release
-
-1. Build: `{{BUILD_COMMAND}}`.
-2. Verify: `{{VERIFICATION_STEPS}}`.
-3. Merge `develop` → `master` with `git merge develop`.
-4. Build and verify `master`.
-5. Tag: `git tag vX.Y.Z`.
-6. Release artifact: `{{RELEASE_ARTIFACT_PATH}}`.
+## User-facing release
+1. Review accumulated changes since the previous final release.
+2. Classify changes and obtain explicit user approval of scope and version.
+3. Prepare curated notes covering capabilities, behavior changes, fixes, breaking changes, and migration/compatibility.
+4. Verify develop; merge develop into master.
+5. Verify master; create an annotated immutable tag vX.Y.Z on master.
+6. Publish a GitHub Release for the final tag with approved notes.
 
 ## Rules
-
-* One release = one tag = one version.
-* Tags only on `master`.
-* Tags are immutable.
-* Failed verification → no merge, no tag.
-* No rebase, force-push, or direct commits to `master`.
-* `master` must remain installable.
+- vX.Y.Z-dev.N tags belong to develop; vX.Y.Z final tags belong to master.
+- VERSION contains only X.Y.Z and is the source of the base version.
+- Checkpoints are not user releases.
+- Never move, overwrite, delete, or reuse a tag.
+- Stop if branch, version, ancestry, sequence, or uniqueness cannot be verified.
+- No final merge, tag, or GitHub Release without explicit user approval.
+- No rebase, force-push, or direct commits to master.
