@@ -17,7 +17,7 @@ CONTEXT_OVERRIDES=()
 usage() {
   echo "usage: install.sh [--project DIR] [--templates DIR] [--project-name NAME] [--purpose TEXT] [--tracks none|code|documentation|mixed] [--todoing enabled|disabled] [--openspec enabled|disabled] [--context-file ID=enabled|disabled ...] [--sync-hooks]" >&2
   echo "  --sync-hooks  run only the ZCode hook synchronization against an existing" >&2
-  echo "                .manifest/settings.yaml (explicit sync command; no install)" >&2
+  echo "                .manifest/manifest.yaml (explicit sync command; no install)" >&2
   exit 2
 }
 
@@ -134,19 +134,15 @@ CHECKSUM=$MK/settings.yaml.sha256
 LEGACY_CONFIG=$MK/manifest.yaml
 LEGACY_CHECKSUM=$MK/manifest.yaml.checksum
 config_exists=0
-
-# Backward-compatible, checksum-verified migration. Never guess when both
-# layouts exist or when either legacy artifact is incomplete.
+# Migrate the legacy filename only when the old pair is valid and the new
+# paths are completely absent. Never resolve ambiguous layouts automatically.
 if [[ -e $LEGACY_CONFIG || -e $LEGACY_CHECKSUM ]]; then
-  [[ ! -e $CONFIG && ! -e $CHECKSUM ]] || fail "CONFIG_LAYOUT_CONFLICT: both legacy and current Manifest config paths exist"
-  [[ -f $LEGACY_CONFIG && -f $LEGACY_CHECKSUM ]] || fail "LEGACY_CONFIG_INCOMPLETE: legacy config/checksum pair is incomplete"
+  [[ ! -e $CONFIG && ! -e $CHECKSUM ]] || fail "CONFIG_LAYOUT_CONFLICT: both legacy and current config paths exist"
+  [[ -f $LEGACY_CONFIG && -f $LEGACY_CHECKSUM ]] || fail "LEGACY_CONFIG_INCOMPLETE: config/checksum pair is incomplete"
   legacy_expected=$(sed 's/^[^:]*://' "$LEGACY_CHECKSUM")
   legacy_actual=$(sha256_of "$LEGACY_CONFIG")
   [[ $legacy_actual == "$legacy_expected" ]] || fail "CHECKSUM_MISMATCH: $LEGACY_CONFIG"
   grep -q '^format_version: 1
-[[ ! -e $MK || -d $MK ]] || fail MANIFEST_PATH_CONFLICT
-
-if [[ -e $CONFIG ]]; then
   [[ -f $CONFIG ]] || fail CONFIG_PATH_CONFLICT
   config_exists=1
   ((COMPONENT_OVERRIDES == 0 && ${#CONTEXT_OVERRIDES[@]} == 0)) || fail "EXISTING_CONFIG_IMMUTABLE: setting overrides require an explicit configuration change"
@@ -207,7 +203,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -228,7 +224,7 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
@@ -236,7 +232,7 @@ if (( ! config_exists )); then
   INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
@@ -360,7 +356,7 @@ echo "INIT OK"
   cp "$LEGACY_CONFIG" "$tmp_config" || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_COPY_FAILED; }
   migrated_hash=$(sha256_of "$tmp_config")
   tmp_checksum=$(mktemp "$MK/.settings-checksum.XXXXXX") || { rm -f "$tmp_config"; fail CONFIG_MIGRATION_STAGE_FAILED; }
-  printf 'sha256sum:%s\\n' "$migrated_hash" >"$tmp_checksum"
+  printf 'sha256sum:%s\n' "$migrated_hash" >"$tmp_checksum"
   [[ $(sha256_of "$tmp_config") == "$migrated_hash" ]] || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
   ln "$tmp_config" "$CONFIG" 2>/dev/null || { rm -f "$tmp_config" "$tmp_checksum"; fail CONFIG_MIGRATION_TARGET_CONFLICT; }
   rm -f "$tmp_config"
@@ -369,6 +365,7 @@ echo "INIT OK"
   [[ $(sha256_of "$CONFIG") == "$migrated_hash" ]] || { rm -f "$CONFIG" "$CHECKSUM"; fail CONFIG_MIGRATION_VERIFY_FAILED; }
   rm -f "$LEGACY_CONFIG" "$LEGACY_CHECKSUM"
 fi
+
 [[ ! -e $MK || -d $MK ]] || fail MANIFEST_PATH_CONFLICT
 
 if [[ -e $CONFIG ]]; then
