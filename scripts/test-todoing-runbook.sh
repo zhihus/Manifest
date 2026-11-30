@@ -62,13 +62,13 @@ done
 forbid_text "$TODOING_AGENT" "frozen next stage" "obsolete frozen stage"
 forbid_text "$TODOING_AGENT" "Do not run OpenSpec archive" "obsolete Todoing-only completion"
 
-require_text "$BOOTSTRAP" "both `components.todoing.enabled` and" "bootstrap requires both components"
+require_text "$BOOTSTRAP" 'both `components.todoing.enabled` and' "bootstrap requires both components"
 require_text "$BOOTSTRAP" "components.openspec.enabled" "bootstrap OpenSpec requirement"
 require_text "$BOOTSTRAP" "exactly one linked OpenSpec change" "bootstrap task/change mapping"
 
 for file in "$RU" "$EN"; do
-  require_text "$file" "| `components.todoing.enabled` | `true`" "Todoing default"
-  require_text "$file" "| `components.openspec.enabled` | `true`" "OpenSpec default"
+  require_text "$file" '| `components.todoing.enabled` | `true`' "Todoing default"
+  require_text "$file" '| `components.openspec.enabled` | `true`' "OpenSpec default"
   require_text "$file" "openspec.change" "external task reference"
   require_text "$file" "FR" "OpenSpec task decomposition"
   require_text "$file" "backlog → ready" "user approval transition"
