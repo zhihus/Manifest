@@ -36,7 +36,7 @@ The Orchestrator MUST issue capability only after approval and lock acquisition;
 - THEN capability is revoked and subsequent writes are denied
 
 ### Requirement: Capability isolation and integrity
-Capability MUST bind to canonical project identity and exact ZCode session ID. State MUST be outside version control with restrictive owner-only permissions/ACL and read-only access for the handler. Only Orchestrator may create, renew, or revoke it.
+Capability MUST bind to canonical project identity and exact ZCode session ID and MUST carry a digital signature over canonical claims. The Orchestrator-only private signing key MUST be inaccessible to role agents and the handler; the handler MUST verify using a public key. Filesystem ACLs are defense-in-depth and MUST NOT be treated as sufficient isolation when processes share an OS account. Only Orchestrator may create, renew, or revoke valid capabilities.
 #### Scenario: Cross-project/session reuse
 - WHEN capability is used from another project or session
 - THEN the gate denies
