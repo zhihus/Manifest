@@ -95,7 +95,7 @@ require_text "$EN" "additional automated Review/verify gate" "English optional r
 require_text "$RU" "Тестировщик обязателен для кодовых изменений" "Russian mandatory TEST FIRST"
 require_text "$EN" "The Tester is mandatory for code changes" "English mandatory TEST FIRST"
 require_text "$RU" 'при `false` команды тестирования пропускаются' "Russian optional test execution"
-require_text "$EN" "test commands are skipped with status `SKIPPED`" "English optional test execution"
+require_text "$EN" "test commands are skipped with status" "English optional test execution"
 
 # Preserve API operations, statuses, and lock timing in both runbooks.
 for file in "$RU" "$EN"; do
