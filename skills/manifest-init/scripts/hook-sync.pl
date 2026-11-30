@@ -684,7 +684,10 @@ sub copy_tree {
             copy_tree($s, $d) or return 0;
         } else {
             my $content = read_file($s);
-            next unless defined $content;
+            # A source file that cannot be read makes the deployment incomplete.
+            # Fail the whole copy so the caller aborts instead of reporting success
+            # with a partially deployed handler root.
+            return 0 unless defined $content;
             # Normalize to LF so a Windows checkout of the skill does not deploy
             # CRLF handlers into a project that may later run on Linux (the
             # dispatcher and handlers are Perl, for which LF is correct on both
