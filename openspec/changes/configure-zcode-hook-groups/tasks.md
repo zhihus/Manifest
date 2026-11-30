@@ -2,6 +2,7 @@
 
 - [x] FR 1.1 Define the Manifest hook configuration model, explicit migration, independent switches, and dependency semantics.
 - [x] FR 1.2 Specify the supported ZCode event/matcher/process-runner structure, ownership identity, atomic synchronization, dispatcher boundary, and init/update lifecycle.
+- [ ] FR 1.4 Guarantee independent group/hook switches: changing one switch preserves every other configured switch; dependency-driven effective-state changes never mutate stored values; cancellation leaves the configuration unchanged. Add regression tests.
 - [ ] FR 1.3 Align RU/EN architecture docs and installer instructions with the normative spec; remove unsupported custom ZCode metadata fields and document Trust plus reload behavior.
 
 ## 2. Validation and effective state
