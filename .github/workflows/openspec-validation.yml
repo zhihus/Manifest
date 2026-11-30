@@ -34,7 +34,12 @@ permissions:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    name: Validate (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -54,12 +59,16 @@ jobs:
 
       - name: Check manifest-init installer regression
         run: bash scripts/test-manifest-init.sh
+        shell: bash
 
       - name: Check bilingual Todoing runbook contract
         run: bash scripts/test-todoing-runbook.sh
+        shell: bash
 
       - name: Validate current integrated workflow change
         run: openspec validate align-manifest-init-integrated-workflow --type change
+        shell: bash
 
       - name: Validate all active changes and specs
         run: openspec validate --all
+        shell: bash
