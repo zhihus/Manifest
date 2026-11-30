@@ -54,6 +54,7 @@ INSTALLED=()
 SKIPPED=()
 PENDING=()
 CONFLICTS=()
+SYNC_FAILED=0
 
 CONTEXT_IDS=(agents llm-navigation versioning releases logging code-rules test-rules commit-rules version llmignore)
 CONTEXT_FILES=(AGENTS.md llms.txt VERSIONING.md RELEASES.md LOG_RULES.md CODE_RULES.md TEST_RULES.md COMMIT_RULES.md VERSION .llmignore)
@@ -80,9 +81,11 @@ sync_hooks() {
   local zcode_config="$PROJECT/.zcode/config.json"
   local out
   if out=$(perl "$HOOK_SYNC" "$CONFIG" "$zcode_config" 2>&1); then
+    SYNC_FAILED=0
     INSTALLED+=(".zcode/config.json (hook sync: $out)")
     PENDING+=("ZCode hooks changed; start a new ZCode session or run /reload to apply")
   else
+    SYNC_FAILED=1
     PENDING+=("hook sync aborted; ZCode config unchanged ($out)")
   fi
 }
@@ -165,6 +168,13 @@ if ((SYNC_HOOKS_ONLY)); then
   ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
+  if ((SYNC_FAILED)); then
+    # Sync aborted: report the failure and exit non-zero. Never print
+    # "SYNC OK" when the synchronizer refused to write.
+    echo "== PENDING (${#PENDING[@]})"; printf '  %s\n' "${PENDING[@]}"
+    echo "SYNC FAILED"
+    exit 1
+  fi
   echo "== INSTALLED (${#INSTALLED[@]})"; printf '  %s\n' "${INSTALLED[@]}"
   echo "== PENDING (${#PENDING[@]})"; printf '  %s\n' "${PENDING[@]}"
   echo "SYNC OK"
@@ -324,4 +334,12 @@ echo "== PRESERVED (${#SKIPPED[@]})"; printf '  %s\n' "${SKIPPED[@]}"
 echo "== PENDING (${#PENDING[@]})"; printf '  %s\n' "${PENDING[@]}"
 echo "== CONFLICTS (${#CONFLICTS[@]})"; printf '  %s\n' "${CONFLICTS[@]}"
 if (( ${#CONFLICTS[@]} > 0 )); then exit 3; fi
+if ((SYNC_FAILED)); then
+  # The Manifest configuration was written, but the ZCode hook synchronization
+  # was aborted (fail-closed; the ZCode config is unchanged). Report the
+  # failure and exit non-zero so the caller knows the install did not fully
+  # succeed. The user can retry with an explicit --sync-hooks.
+  echo "INIT FAILED (hook sync aborted; ZCode config unchanged)"
+  exit 1
+fi
 echo "INIT OK"
