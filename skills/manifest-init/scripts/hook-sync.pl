@@ -6,8 +6,8 @@
 # validation, and effective-state resolution), then synchronizes the effective
 # hook set into the Manifest-owned entries of .zcode/config.json.
 #
-# Usage:  hook-sync.pl [manifest.yaml] [config.json]
-#         defaults: .manifest/manifest.yaml  .zcode/config.json
+# Usage:  hook-sync.pl [settings.yaml] [config.json]
+#         defaults: .manifest/settings.yaml  .zcode/config.json
 #
 # Output (stdout, JSON, core JSON::PP):
 #   ok:      {"status":"ok","added":[...],"removed":[...],"unchanged":[...],
@@ -52,7 +52,7 @@ my @SUPPORTED_EVENTS = (
 );
 my %SUPPORTED_EVENT = map { $_ => 1 } @SUPPORTED_EVENTS;
 
-my $manifest_path = $ARGV[0] || '.manifest/manifest.yaml';
+my $manifest_path = $ARGV[0] || '.manifest/settings.yaml';
 my $config_path   = $ARGV[1] || '.zcode/config.json';
 
 # Locate the validator and the shared hook catalog (siblings of this script).
