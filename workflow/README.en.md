@@ -34,7 +34,7 @@ For `format_version: 1`, the following independent switches apply:
 | `checks.git_checks.enabled` | `false` | Run additional Manifest Git checks |
 | `checks.openspec_validation.enabled` | `false` | Run `openspec validate` |
 | `checks.tests.enabled` | `false` | Run tests |
-| `checks.review_gate.enabled` | `false` | Run the separate Review/verify gate |
+| `checks.review_gate.enabled` | `false` | Run an additional automated Review/verify gate; independent role Review remains mandatory |
 | `checks.additional_gates.enabled` | `false` | Run other optional control mechanisms |
 
 The Orchestrator checks the corresponding flag immediately before each stage.

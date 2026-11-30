@@ -35,7 +35,7 @@
 | `checks.git_checks.enabled` | `false` | Выполнять дополнительные Git-проверки Manifest |
 | `checks.openspec_validation.enabled` | `false` | Запускать `openspec validate` |
 | `checks.tests.enabled` | `false` | Запускать тесты |
-| `checks.review_gate.enabled` | `false` | Запускать отдельный Review/verify-гейт |
+| `checks.review_gate.enabled` | `false` | Запускать дополнительный автоматизированный Review/verify-гейт; независимый Reviewer обязателен независимо от флага |
 | `checks.additional_gates.enabled` | `false` | Запускать прочие необязательные контрольные механизмы |
 
 Оркестратор проверяет соответствующий флаг непосредственно перед каждым
