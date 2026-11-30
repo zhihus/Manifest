@@ -152,6 +152,15 @@ has_crlf "$PROJ/.zcode/hooks/manifest-hook-dispatch" && { echo "FAIL unix entry 
 has_crlf "$PROJ/.zcode/hooks/manifest-hook-dispatch.pl" && { echo "FAIL dispatcher .pl has CRLF"; fails=$((fails+1)); }
 # The Windows wrapper is a batch file and MUST keep CRLF.
 has_crlf "$PROJ/.zcode/hooks/manifest-hook-dispatch.cmd" || { echo "FAIL .cmd wrapper lacks CRLF"; fails=$((fails+1)); }
+# The wrapper must invoke the deployed Perl dispatcher by its %~dp0-relative path.
+grep -q 'manifest-hook-dispatch\.pl' "$PROJ/.zcode/hooks/manifest-hook-dispatch.cmd" \
+  || { echo "FAIL .cmd wrapper does not reference the dispatcher .pl"; fails=$((fails+1)); }
+# On Windows the wrapper must not depend on a bare `perl` on PATH: it records a
+# resolved interpreter (an absolute path) or, failing that, still names perl.
+if [[ "$HOST_OS" == windows ]]; then
+  grep -qiE 'perl(\.exe)?"' "$PROJ/.zcode/hooks/manifest-hook-dispatch.cmd" \
+    || { echo "FAIL .cmd wrapper does not select a perl interpreter"; fails=$((fails+1)); }
+fi
 
 # --- 5. ownership: project-local dispatcher entries (both OS forms) recognized ---
 # Seed a config whose Manifest entries use the project-local .cmd and unix forms
@@ -225,17 +234,20 @@ else
     evf=$(mktemp)
     printf '%s' "$ev" >"$evf"
     wevf=$(winpath "$evf")
+    # Run with a minimal PATH that deliberately excludes any Perl directory, so
+    # the wrapper is proven independent of `perl` being on the launching shell's
+    # PATH (the exact condition that broke the GitHub windows-latest runner).
     LAUNCH_OUT=$(powershell.exe -NoProfile -Command \
-      "Get-Content -Raw '$wevf' | & '$WENTRY' '$id' 60000; exit \$LASTEXITCODE" 2>/dev/null | tr -d '\r')
+      "\$env:PATH='C:\Windows\system32;C:\Windows'; Get-Content -Raw '$wevf' | & '$WENTRY' '$id' 60000; exit \$LASTEXITCODE" 2>&1 | tr -d '\r')
     LAUNCH_RC=$?
     rm -f "$evf"
   }
   launch_cmd session/project_context "$EV_SESSION" || true
-  [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL win launch SessionStart rc=$LAUNCH_RC"; fails=$((fails+1)); }
-  [[ -n "$LAUNCH_OUT" ]] || { echo "FAIL win launch SessionStart empty output"; fails=$((fails+1)); }
+  [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL win launch SessionStart rc=$LAUNCH_RC out=[$LAUNCH_OUT]"; fails=$((fails+1)); }
+  [[ "$LAUNCH_OUT" == *"Manifest project"* ]] || { echo "FAIL win launch SessionStart unexpected output: [$LAUNCH_OUT]"; fails=$((fails+1)); }
   launch_cmd write_guard/manifest_config_write_guard "$EV_PROTECTED" || true
-  [[ $LAUNCH_RC -eq 2 ]] || { echo "FAIL win launch protected rc=$LAUNCH_RC (want 2)"; fails=$((fails+1)); }
-  [[ "$LAUNCH_OUT" == *'"permissionDecision":"deny"'* ]] || { echo "FAIL win launch deny JSON missing"; fails=$((fails+1)); }
+  [[ $LAUNCH_RC -eq 2 ]] || { echo "FAIL win launch protected rc=$LAUNCH_RC (want 2) out=[$LAUNCH_OUT]"; fails=$((fails+1)); }
+  [[ "$LAUNCH_OUT" == *'"permissionDecision":"deny"'* ]] || { echo "FAIL win launch deny JSON missing: [$LAUNCH_OUT]"; fails=$((fails+1)); }
 fi
 
 # --- 7. no machine-dependent absolute path in the generated command ---

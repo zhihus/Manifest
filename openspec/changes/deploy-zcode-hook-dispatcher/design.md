@@ -34,9 +34,13 @@ dispatcher actually launches.
    - Unix: `manifest-hook-dispatch` — the Perl dispatcher carrying a
      `#!/usr/bin/env perl` shebang and the executable bit. ZCode's
      `type: "process"` runs it directly (no shell).
-   - Windows: `manifest-hook-dispatch.cmd` — a batch wrapper
-     `@perl "%~dp0manifest-hook-dispatch.pl" %*` that invokes the Perl
-     dispatcher. ZCode runs the `.cmd` via cmd.exe.
+   - Windows: `manifest-hook-dispatch.cmd` — a batch wrapper that invokes the
+     Perl dispatcher. ZCode runs the `.cmd` via cmd.exe.
+   The Windows wrapper resolves Perl robustly: it records the interpreter path
+   resolved at deploy time (a gitignored, machine-local artifact) and falls
+   back to `perl`. A bare `@perl` is not sufficient, because cmd.exe (and
+   therefore ZCode) does not necessarily see `perl` on PATH even when Perl is
+   installed (Git for Windows bundles it under `usr/bin`, off the global PATH).
    The synchronizer detects the host OS and writes the OS-appropriate command.
    Because `.zcode/config.json` is gitignored and regenerated per machine, the
    OS-specific command is always correct for the current machine.

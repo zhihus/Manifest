@@ -39,6 +39,7 @@
 use strict;
 use warnings;
 use JSON::PP ();
+use Config ();
 
 # Dispatcher basename (documented form). The qualified hook ID
 # <group>/<hook> is appended as a single argument and serves as the second
@@ -61,6 +62,66 @@ my $DISPATCHER_WIN_CMD   = '${ZCODE_PROJECT_DIR}/' . $HOOKS_SUBDIR . '/manifest-
 my $IS_WINDOWS = ($^O =~ /^(?:MSWin32|msys|cygwin|mingw)/i)
     || (($ENV{OS} || '') eq 'Windows_NT');
 my $DISPATCHER_CMD = $IS_WINDOWS ? $DISPATCHER_WIN_CMD : $DISPATCHER_UNIX_CMD;
+
+# Resolve the Perl interpreter to a form the Windows .cmd wrapper can use.
+#
+# ZCode runs a process hook without a shell, and the .cmd wrapper is executed by
+# cmd.exe. Relying on a bare `perl` therefore requires perl to be on the PATH
+# that cmd.exe (and ZCode) sees, which is not guaranteed even when Perl is
+# installed (for example, Git for Windows bundles perl under
+# C:\Program Files\Git\usr\bin, which is not on the global PATH by default).
+#
+# The .cmd is a machine-local, gitignored artifact, so it may carry the
+# resolved interpreter path for THIS machine. We resolve the running
+# interpreter ($^X / $Config{perlpath}) and translate the common POSIX mount
+# prefixes to Windows paths. When resolution is not possible we fall back to the
+# bare name `perl`, preserving the previous behaviour.
+sub resolve_perl_for_cmd {
+    return 'perl' unless $IS_WINDOWS;
+
+    my @candidates;
+    push @candidates, $^X if defined $^X && length $^X;
+    my $pp = $Config::Config{perlpath};
+    push @candidates, $pp if defined $pp && length $pp;
+
+    for my $cand (@candidates) {
+        next unless defined $cand && length $cand;
+        my $win = posix_to_windows_path($cand);
+        next unless defined $win;
+        return $win;
+    }
+    return 'perl';
+}
+
+# Translate a POSIX-style interpreter path (as seen under msys/cygwin) to a
+# Windows path. Absolute /c/..., /cygdrive/c/..., and /usr/... forms are
+# handled; anything already Windows-shaped (a drive letter or backslashes) is
+# returned as-is. Returns undef when the path cannot be translated confidently,
+# so the caller can fall back to a bare `perl`.
+sub posix_to_windows_path {
+    my ($p) = @_;
+    return undef unless defined $p && length $p;
+    # Already Windows-shaped.
+    return $p if $p =~ /^[A-Za-z]:[\\\/]/ || $p =~ /\\/;
+    # Prefer cygpath when available (it knows the exact mount table).
+    if ($p =~ m{^/}) {
+        my $out = `cygpath -w "$p" 2>/dev/null`;
+        if (defined $out && $out =~ /\S/) {
+            chomp $out;
+            $out =~ s/\r\z//;
+            return $out if $out =~ /^[A-Za-z]:/;
+        }
+    }
+    # /usr/... under Git for Windows lives in <GitRoot>/usr/... ; resolve the
+    # Git root from the running perl's own location is unreliable, so handle the
+    # explicit drive-mount forms only.
+    if ($p =~ m{^/(?:cygdrive/)?([A-Za-z])/(.*)\z}) {
+        my ($drive, $rest) = (uc $1, $2);
+        $rest =~ s{/}{\\}g;
+        return "$drive:\\$rest";
+    }
+    return undef;
+}
 
 # The seven supported ZCode events (case-sensitive, exact match).
 my @SUPPORTED_EVENTS = (
@@ -540,8 +601,17 @@ sub deploy_dispatcher {
 
     # Windows entry point: a batch wrapper that invokes the Perl dispatcher.
     # CRLF line endings are required for a batch file.
+    #
+    # The wrapper resolves Perl itself when possible (an absolute interpreter
+    # path recorded for this machine) and otherwise falls back to `perl` on
+    # PATH. This avoids depending on a bare `perl` being globally resolvable,
+    # which is not guaranteed even when Perl is installed (see
+    # resolve_perl_for_cmd). The .cmd is a gitignored, machine-local artifact,
+    # so recording this machine's interpreter path here is acceptable.
     my $cmd_entry = "$hooks_dir/manifest-hook-dispatch.cmd";
-    my $cmd_body  = '@perl "%~dp0manifest-hook-dispatch.pl" %*' . "\r\n";
+    my $perl_exe  = resolve_perl_for_cmd();
+    my $cmd_body  = "\@echo off\r\n"
+                  . "\"$perl_exe\" \"%~dp0manifest-hook-dispatch.pl\" %*\r\n";
     write_if_changed($cmd_entry, $cmd_body)
         or abort(['DEPLOY_FAILED: cannot write ' . $cmd_entry]);
 

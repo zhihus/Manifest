@@ -63,12 +63,12 @@ dispatcher; they MAY reference the dispatcher generically or via the
 
 ### Requirement: Cross-platform dispatcher launch
 
-The system MUST provide entry points that launch the dispatcher on both Windows
-and Linux via ZCode's `type: "process"` runner without a shell. On Unix the
-entry point MUST be the Perl dispatcher with a `#!/usr/bin/env perl` shebang and
-the executable bit. On Windows the entry point MUST be a `.cmd` wrapper that
-invokes the Perl dispatcher. The synchronizer MUST select the entry point
-matching the host operating system when generating the configuration.
+The system MUST provide OS-appropriate entry points that launch the dispatcher
+via ZCode's `type: "process"` runner without a shell. On Unix the entry point
+MUST be the Perl dispatcher with an executable shebang. On Windows the entry
+point MUST be a `.cmd` wrapper that resolves Perl without relying on a bare
+`perl` on PATH. The synchronizer MUST select the entry point matching the host
+OS.
 
 #### Scenario: Unix entry point launches the dispatcher
 
@@ -80,7 +80,10 @@ matching the host operating system when generating the configuration.
 
 - WHEN a Windows host generates the configuration
 - THEN the entry point is a `.cmd` wrapper that invokes the Perl dispatcher
-- AND the dispatcher runs from the project-local location
+- AND it resolves Perl via a recorded interpreter path with a `perl` fallback
+- AND the dispatcher runs from the project-local location even when `perl` is not
+  on the launching shell's PATH (Git for Windows bundles Perl under `usr/bin`,
+  which is not on the global PATH by default)
 
 #### Scenario: Paths with spaces and non-standard characters
 

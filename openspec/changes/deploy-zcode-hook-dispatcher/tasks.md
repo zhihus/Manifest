@@ -9,7 +9,7 @@
 
 - [x] FR 2.1 Deploy the dispatcher, `hook-dispatch/`, and `hook-catalog.json` into the project's `.zcode/hooks/` directory during install or sync. The deployment MUST be idempotent (re-running leaves the deployed files unchanged when nothing else changed) and MUST copy from the skill's script directory (located via `__FILE__`) so the deployed dispatcher resolves its handler root and catalog from the project-local location. Stop when a synced project has the dispatcher, handler root, and catalog under `.zcode/hooks/` and re-sync leaves them unchanged.
   Maps to scenarios: Install deploys the dispatcher into the project; Re-sync is idempotent
-- [x] FR 2.2 Create the cross-platform entry points under `.zcode/hooks/`: on Unix, `manifest-hook-dispatch` carrying a `#!/usr/bin/env perl` shebang and the executable bit (a copy of the Perl dispatcher); on Windows, `manifest-hook-dispatch.cmd` containing `@perl "%~dp0manifest-hook-dispatch.pl" %*`. The synchronizer MUST select the entry point matching the host OS. Stop when both entry points exist, the Unix one is executable with a shebang, and the Windows `.cmd` invokes the Perl dispatcher.
+- [x] FR 2.2 Create the cross-platform entry points under `.zcode/hooks/`: on Unix, `manifest-hook-dispatch` carrying a `#!/usr/bin/env perl` shebang and the executable bit (a copy of the Perl dispatcher); on Windows, `manifest-hook-dispatch.cmd` invoking the Perl dispatcher. The wrapper MUST resolve Perl robustly rather than relying on a bare `perl` being globally on PATH (Perl is not guaranteed to be resolvable by cmd.exe even when installed, e.g. Git for Windows bundles it under `usr/bin`); it records this machine's resolved interpreter path (a gitignored, machine-local artifact) and falls back to `perl`. The synchronizer MUST select the entry point matching the host OS. Stop when both entry points exist, the Unix one is executable with a shebang, and the Windows `.cmd` launches the Perl dispatcher even when `perl` is not on the launching shell's PATH.
   Maps to scenarios: Unix entry point launches the dispatcher; Windows entry point launches the dispatcher
 - [x] FR 2.3 Generate the configuration with a genuinely resolvable launch path: the `command` value MUST be `${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch` (Unix) or `${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch.cmd` (Windows), selected by host OS. The bare PATH command MUST no longer be emitted. Stop when a synced configuration carries the `${ZCODE_PROJECT_DIR}` form for the host OS and no bare `manifest-hook-dispatch` command remains.
   Maps to scenarios: Generated config uses the project template variable
@@ -73,6 +73,14 @@ deployment path under test):
   `perl\r: No such file or directory` (rc 127). Deployment now normalizes the
   dispatcher, catalog, and handlers to LF; `.gitattributes` pins `*.pl` to LF and
   `*.cmd` to CRLF.
+- **Bare `perl` in the Windows wrapper.** The `.cmd` invoked `@perl`, assuming
+  `perl` is on the PATH seen by cmd.exe/ZCode. That is not guaranteed even when
+  Perl is installed (Git for Windows bundles it under `usr/bin`, off the global
+  PATH); on the GitHub `windows-latest` runner this made the hook fail to launch
+  (rc 1, empty output), while the same code passed on a machine that happened to
+  have Git's `usr/bin` on PATH. The wrapper now records the interpreter path
+  resolved at deploy time (a gitignored, machine-local artifact) with a `perl`
+  fallback.
 
 ## Acceptance gate
 
