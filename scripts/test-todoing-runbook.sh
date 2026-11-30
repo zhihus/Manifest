@@ -58,7 +58,7 @@ for needle in \
   "actor_id" "not authentication" "does not set a limit"; do
   require_text "$TODOING_AGENT" "$needle" "integrated runtime workflow"
 done
-require_text "$TODOING_AGENT" "The Tester prepares tests from the OpenSpec scenarios" "runtime TEST FIRST"
+require_text "$TODOING_AGENT" "the Tester prepares tests from the OpenSpec scenarios" "runtime TEST FIRST"
 require_text "$TODOING_AGENT" "test commands are recorded as" "runtime test execution semantics"
 forbid_text "$TODOING_AGENT" "frozen next stage" "obsolete frozen stage"
 forbid_text "$TODOING_AGENT" "Do not run OpenSpec archive" "obsolete Todoing-only completion"
