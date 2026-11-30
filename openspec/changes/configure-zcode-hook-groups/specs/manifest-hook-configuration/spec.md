@@ -4,7 +4,7 @@
 
 Define independently configurable Manifest hook groups and hooks, validate their dependency graph, and safely synchronize the effective hook set with native ZCode workspace hooks.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Backward-compatible configuration migration
 

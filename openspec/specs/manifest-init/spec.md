@@ -95,6 +95,12 @@ Manifest MUST NOT download or update the Todoing binary and MUST NOT initialize 
 
 Every completed run MUST report installed, preserved, pending, and conflicting items separately.
 
+#### Scenario: Report categories
+
+- WHEN a completed run has installed, preserved, pending, or conflicting items
+- THEN each item appears in its matching report category
+- AND no conflict is reported as successfully installed
+
 ### Requirement: Install-time dependencies are declared
 
 The installer MUST use only external binaries declared in the external dependency register, including Bash, Git, Perl, SHA-256 tooling, mktemp, awk, grep, sed, find, ln, chmod, and date where invoked.

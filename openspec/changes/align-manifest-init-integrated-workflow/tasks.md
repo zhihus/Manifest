@@ -77,11 +77,12 @@
   Maps to scenarios: New project defaults; One global task maps to one change
 
 - [x] fr-4.2-align-feature-settings-spec
-  Add a spec delta for `manifest-feature-settings` so the component default
-  and disabled-component behavior match the approved integrated workflow.
-  Stop: the new change has explicit ADDED requirements and scenarios for both
-  enabled defaults, independent overrides, and disabled-component blocking.
-  Existing-config preservation remains specified by the manifest-init delta.
+  Add an ADDED requirement for `manifest-feature-settings` stating that
+  ordinary project work requires both enabled and compatible components.
+  Component defaults and independent switches are defined by the originating
+  `configure-manifest-feature-switches` change; do not duplicate that contract.
+  Stop: disabled-component blocking has an explicit scenario. Existing-config
+  preservation remains specified by the manifest-init delta.
   Maps to scenarios: New project defaults; Required components unavailable; Existing configuration
 
 - [x] fr-4.3-verify-the-change

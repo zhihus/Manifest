@@ -36,6 +36,13 @@ When the project already contains user files or some Manifest components, initia
 
 A valid existing .manifest/manifest.yaml and checksum MUST remain byte-identical. An invalid checksum or unsupported schema MUST stop initialization before any write.
 
+#### Scenario: Existing valid configuration
+
+- GIVEN a valid existing configuration and matching checksum
+- WHEN initialization is run
+- THEN both files remain byte-identical
+- AND no migration or rewrite is performed implicitly
+
 ### Requirement: No automatic conflict resolution
 
 The initializer MUST NOT archive, overwrite, merge, or delete conflicting files. It MUST report them for explicit user resolution.

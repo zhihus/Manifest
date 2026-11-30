@@ -5,12 +5,12 @@
 Define the project-level switches in `.manifest/manifest.yaml` and the
 workflow behavior controlled by them.
 
-## Requirements
+## ADDED Requirements
 
 ### Requirement: Independent component switches
 
 The configuration MUST define independent boolean switches for the Todoing
-and OpenSpec components. Todoing MUST default to enabled and OpenSpec MUST default to disabled for newly initialized projects. Disabling one component MUST NOT implicitly disable or enable the
+and OpenSpec components. Both Todoing and OpenSpec MUST default to enabled for newly initialized projects. Disabling one component MUST NOT implicitly disable or enable the
 other.
 
 #### Scenario: Initial component defaults
@@ -20,15 +20,15 @@ other.
 
 #### Scenario: Todoing disabled independently
 
-- **WHEN** Todoing is disabled and OpenSpec is enabled
-- **THEN** the Orchestrator does not invoke Todoing or require its store
-- **AND** OpenSpec remains available
+- **WHEN** Todoing is explicitly disabled and OpenSpec remains enabled
+- **THEN** only the Todoing switch is changed
+- **AND** ordinary project work is blocked because the integrated workflow requires both components
 
 #### Scenario: OpenSpec disabled independently
 
-- **WHEN** OpenSpec is disabled and Todoing is enabled
-- **THEN** the Orchestrator does not create, validate, or archive OpenSpec changes
-- **AND** Todoing remains available without an OpenSpec reference requirement
+- **WHEN** OpenSpec is explicitly disabled and Todoing remains enabled
+- **THEN** only the OpenSpec switch is changed
+- **AND** ordinary project work is blocked because the integrated workflow requires both components
 
 ### Requirement: Independent optional control switches
 
@@ -141,3 +141,19 @@ The configuration MUST expose an independent boolean setting for each supported 
 
 - WHEN an existing valid config lacks context_files
 - THEN it is preserved unchanged and context-file installation is skipped pending explicit migration
+
+
+### Requirement: Integrated workflow requires both components
+
+Ordinary project changes MUST use both Todoing and OpenSpec. A disabled,
+missing, or incompatible component MUST block the integrated workflow before
+project files are modified. The skill MUST NOT fall back to a Todoing-only or
+OpenSpec-only workflow.
+
+#### Scenario: A required component is unavailable
+
+- GIVEN either Todoing or OpenSpec is disabled, missing, or incompatible
+- WHEN the agent is asked to make an ordinary project change
+- THEN it stops before modifying project files
+- AND reports the exact prerequisite
+- AND does not create or execute a single-component task
