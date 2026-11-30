@@ -68,6 +68,18 @@ class VersioningTests(unittest.TestCase):
         with self.assertRaises(versioning.VersioningError):
             versioning.create_tag(self.root, "checkpoint", False)
 
+    def test_malformed_checkpoint_tag_fails_closed(self) -> None:
+        self.git("tag", "v0.1.0-dev.invalid")
+        with self.assertRaises(versioning.VersioningError):
+            versioning.checkpoint_sequence("0.1.0", self.git("tag", "--list").splitlines())
+
+    def test_existing_final_tag_is_never_reused(self) -> None:
+        self.git("tag", "-a", "v0.1.0", "-m", "existing")
+        self.git("branch", "master")
+        self.git("switch", "master")
+        with self.assertRaises(versioning.VersioningError):
+            versioning.preflight(self.root, "release")
+
     def test_final_tag_requires_explicit_confirmation(self) -> None:
         self.git("branch", "master")
         self.git("switch", "master")
