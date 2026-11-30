@@ -93,7 +93,7 @@ fi
 # non-zero exit and must NOT print "INIT OK" (fix #10).
 new_repo "$TMP/syncfail"
 run "$TMP/syncfail" >"$TMP/syncfail-init.out"
-cat >> "$TMP/syncfail/.manifest/manifest.yaml" <<'YAML'
+cat >> "$TMP/syncfail/.manifest/settings.yaml" <<'YAML'
 hooks:
   groups:
     g:
@@ -104,7 +104,7 @@ hooks:
           event: PreToolUse
           depends_on: []
 YAML
-printf 'sha256sum:%s\n' "$(sha256sum "$TMP/syncfail/.manifest/manifest.yaml" | awk '{print $1}')" > "$TMP/syncfail/.manifest/manifest.yaml.checksum"
+printf 'sha256sum:%s\n' "$(sha256sum "$TMP/syncfail/.manifest/settings.yaml" | awk '{print $1}')" > "$TMP/syncfail/.manifest/settings.yaml.sha256"
 if run "$TMP/syncfail" >"$TMP/syncfail.out" 2>&1; then
   echo "FAIL syncfail: install.sh should exit non-zero on sync abort"; fails=$((fails+1));
 else
