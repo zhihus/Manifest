@@ -44,3 +44,6 @@ jobs:
           python-version: "3.12"
       - name: Run versioning tests
         run: python scripts/test-versioning.py
+      - name: Run repository integrity verification (Linux)
+        if: runner.os == 'Linux'
+        run: bash scripts/verify.sh
