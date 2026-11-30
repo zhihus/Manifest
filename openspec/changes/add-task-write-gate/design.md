@@ -11,17 +11,17 @@
 7. Capability creation, renewal, and revocation are Orchestrator-only. Store outside version control in Manifest runtime state with restrictive owner-only permissions/ACL. Handler is read-only. Role agents cannot mutate it. If this boundary cannot be enforced, deny writes.
 8. Use the stable session identifier from the supported ZCode event contract. Verify the exact field against official docs and installed runtime before implementation. Missing or mismatched identity denies. Never infer identity from CWD, environment alone, or a user-editable task ID.
 9. Capability expiry MUST NOT exceed the Todoing lock expiry known to the Orchestrator. Renew only after successful lock heartbeat. Revoke on lock loss, failed heartbeat, task completion/cancellation, or session end. Hook does not call Todoing and receives no lock token.
-10. On every mutation, validate capability schema, canonical project identity, exact session ID, expiry, filesystem ownership/permissions, and protected target path. Missing, malformed, unsupported, stale, inaccessible, or ambiguous state denies.
-11. Intercept all supported file-mutating ZCode tools. At minimum Write and Edit. Add move/delete/other tools only after verifying their schemas and target extraction against the supported ZCode version. Read-only operations are unaffected. Do not claim complete protection while any supported mutation tool remains uncovered.
-12. First version authorizes project writes at task level; it does not claim semantic file-scope enforcement or a task-specific file allowlist.
-13. Even with valid capability, deny writes to Manifest security/control files, capability state, Todoing lock state, generated ZCode hook configuration, and other protected runtime/configuration files. Compose with `manifest_config_write_guard`; never weaken it.
-14. Never auto-select a task by recency, title, or global active-task lookup. The Orchestrator explicitly binds exactly one approved task to the session. No capability means deny.
-15. Each ZCode session has a separate capability. A second session cannot reuse another session's capability. Existing Manifest single-active-task policy remains independently enforced.
-16. Capability writes use same-directory temporary files, restrictive permissions before writing content, schema validation, and atomic replacement. Reject symlinks/reparse points and path escapes where supported. Never log capability contents.
-17. Diagnostics may record decision, reason code, task ID, session ID, and fencing generation; never tokens, credentials, full file contents, or sensitive tool input.
-18. No daemon or scheduled task. Orchestrator manages capability lifecycle during normal task/lock operations.
-19. Preserve foreign ZCode hooks, unrelated configuration, existing global `hooks.enabled: false`, Manifest config/checksum, and existing explicit settings. Require Trust and new session or `/reload`.
-20. If supported ZCode runtime cannot provide trustworthy session identity or the platform cannot protect capability custody from role agents, stop implementation and return for an architectural decision. Do not weaken the gate.
+11. On every mutation, validate capability schema, canonical project identity, exact session ID, expiry, filesystem ownership/permissions, and protected target path. Missing, malformed, unsupported, stale, inaccessible, or ambiguous state denies.
+12. Intercept all supported file-mutating ZCode tools. At minimum Write and Edit. Add move/delete/other tools only after verifying their schemas and target extraction against the supported ZCode version. Read-only operations are unaffected. Do not claim complete protection while any supported mutation tool remains uncovered.
+13. First version authorizes project writes at task level; it does not claim semantic file-scope enforcement or a task-specific file allowlist.
+14. Even with valid capability, deny writes to Manifest security/control files, capability state, Todoing lock state, generated ZCode hook configuration, and other protected runtime/configuration files. Compose with `manifest_config_write_guard`; never weaken it.
+15. Never auto-select a task by recency, title, or global active-task lookup. The Orchestrator explicitly binds exactly one approved task to the session. No capability means deny.
+16. Each ZCode session has a separate capability. A second session cannot reuse another session's capability. Existing Manifest single-active-task policy remains independently enforced.
+17. Capability writes use same-directory temporary files, restrictive permissions before writing content, schema validation, and atomic replacement. Reject symlinks/reparse points and path escapes where supported. Never log capability contents.
+18. Diagnostics may record decision, reason code, task ID, session ID, and fencing generation; never tokens, credentials, full file contents, or sensitive tool input.
+19. No daemon or scheduled task. Orchestrator manages capability lifecycle during normal task/lock operations.
+20. Preserve foreign ZCode hooks, unrelated configuration, existing global `hooks.enabled: false`, Manifest config/checksum, and existing explicit settings. Require Trust and new session or `/reload`.
+21. If supported ZCode runtime cannot provide trustworthy session identity or the platform cannot protect capability custody from role agents, stop implementation and return for an architectural decision. Do not weaken the gate.
 
 ## Authorization flow
 
