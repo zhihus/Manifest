@@ -5,6 +5,15 @@
 - master — verified, approved user-release state.
 - Work is prepared through OpenSpec changes and merged into develop.
 
+## Commands (Manifest repository)
+
+Run from the repository working tree:
+- `python scripts/versioning.py status` — inspect version, branch, commit and next checkpoint.
+- `python scripts/versioning.py tag-checkpoint` — create the next local annotated checkpoint tag on develop.
+- `python scripts/versioning.py tag-release --confirm-user-release` — create the final local annotated tag on master after explicit user approval and successful preflight.
+
+The commands never push tags or publish GitHub Releases. Push and publication are separate explicit actions.
+
 ## Technical development checkpoint
 1. Verify the current develop commit and ensure the worktree is clean.
 2. Confirm VERSION and determine the next unused checkpoint sequence.
