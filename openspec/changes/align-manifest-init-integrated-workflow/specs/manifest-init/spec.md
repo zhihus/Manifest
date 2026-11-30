@@ -45,6 +45,22 @@ code and commit history.
 - AND reports the exact missing or disabled prerequisite
 - AND does not fall back to Todoing-only or OpenSpec-only task management
 
+#### Scenario: Initialize OpenSpec without duplicate agent skills
+
+- GIVEN the OpenSpec CLI is available and the project has no `openspec/` path
+- WHEN the connection procedure initializes OpenSpec
+- THEN it runs `openspec init --tools none` from the project root
+- AND it creates the OpenSpec structure/config without installing a second set of agent skills
+- AND it does not overwrite existing project files
+
+#### Scenario: Preserve an existing or partial OpenSpec directory
+
+- GIVEN any `openspec/` path already exists
+- WHEN the connection procedure inspects the project
+- THEN it does not rerun `openspec init` automatically
+- AND preserves existing files
+- AND reports an incomplete or invalid OpenSpec setup as a blocker
+
 #### Scenario: One global task maps to one change
 
 - GIVEN the Analyst and user prepare an independently meaningful project task
