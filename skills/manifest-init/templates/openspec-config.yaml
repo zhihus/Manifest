@@ -1,10 +1,12 @@
 schema: spec-driven
 
 context: |
-  Before creating any artifact (proposal/PRD, specs, design, tasks): check the
-  OpenSpec CLI version (`openspec --version`). If it is older than the latest
-  published version, update it (`npm install -g @fission-ai/openspec@latest`)
-  and re-run `openspec init` to refresh project scaffolding before proceeding.
+  Before creating any artifact (proposal/PRD, specs, design, tasks), verify
+  the installed OpenSpec CLI with `openspec --version`. If it is incompatible
+  with the version supported by this project, stop and report the prerequisite.
+  Do not install or update the CLI automatically. Do not rerun `openspec init`
+  on an initialized project; Manifest creates the required OpenSpec structure
+  and adds this config template only when the target file is absent.
   
   Task-size calibration (measured on the sequential-ratio-compression run, Qwen3.8-27B): a doc-editing task takes the executor about 2-3 minutes; a code task with a scripted verification scenario takes about 5-8 minutes.
   When unsure about task size, split by deliverable files, not by characters.

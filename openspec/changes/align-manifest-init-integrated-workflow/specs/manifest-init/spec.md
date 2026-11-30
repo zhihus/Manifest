@@ -45,21 +45,20 @@ code and commit history.
 - AND reports the exact missing or disabled prerequisite
 - AND does not fall back to Todoing-only or OpenSpec-only task management
 
-#### Scenario: Initialize OpenSpec without duplicate agent skills
+#### Scenario: Add OpenSpec scaffolding non-destructively
 
-- GIVEN the OpenSpec CLI is available and the project has no `openspec/` path
-- WHEN the connection procedure initializes OpenSpec
-- THEN it runs `openspec init --tools none` from the project root
-- AND it creates the OpenSpec structure/config without installing a second set of agent skills
-- AND it does not overwrite existing project files
+- GIVEN OpenSpec is enabled and a new project has no OpenSpec files
+- WHEN Manifest initializes the connection
+- THEN it creates `openspec/specs/` and `openspec/changes/`
+- AND adds the approved `openspec/config.yaml` template only if absent
+- AND does not install a second set of OpenSpec agent skills
 
-#### Scenario: Preserve an existing or partial OpenSpec directory
+#### Scenario: Preserve existing OpenSpec data
 
-- GIVEN any `openspec/` path already exists
-- WHEN the connection procedure inspects the project
-- THEN it does not rerun `openspec init` automatically
-- AND preserves existing files
-- AND reports an incomplete or invalid OpenSpec setup as a blocker
+- GIVEN any OpenSpec directory or file already exists
+- WHEN Manifest initializes the connection
+- THEN it preserves existing OpenSpec files byte-for-byte
+- AND reports invalid or conflicting paths instead of overwriting them
 
 #### Scenario: One global task maps to one change
 

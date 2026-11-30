@@ -15,11 +15,15 @@ after_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manife
 for id in agents llm-navigation versioning releases logging code-rules test-rules commit-rules version llmignore; do
  grep -A2 "^  $id:" "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL context default $id"; fails=$((fails+1)); }
 done
-for f in AGENTS.md llms.txt VERSIONING.md RELEASES.md LOG_RULES.md CODE_RULES.md TEST_RULES.md COMMIT_RULES.md VERSION .llmignore openspec/config.yaml; do [[ ! -e "$TMP/fresh/$f" ]] || { echo "FAIL unexpected optional file $f"; fails=$((fails+1)); }; done
+for f in AGENTS.md llms.txt VERSIONING.md RELEASES.md LOG_RULES.md CODE_RULES.md TEST_RULES.md COMMIT_RULES.md VERSION .llmignore; do [[ ! -e "$TMP/fresh/$f" ]] || { echo "FAIL unexpected optional file $f"; fails=$((fails+1)); }; done
+[[ -f "$TMP/fresh/openspec/config.yaml" ]] || { echo "FAIL OpenSpec config missing"; fails=$((fails+1)); }
+[[ -d "$TMP/fresh/openspec/specs" && -d "$TMP/fresh/openspec/changes" ]] || { echo "FAIL OpenSpec structure missing"; fails=$((fails+1)); }
+cmp -s "$TEMPLATES/openspec-config.yaml" "$TMP/fresh/openspec/config.yaml" || { echo "FAIL OpenSpec config template mismatch"; fails=$((fails+1)); }
 grep -q '^temp/$' "$TMP/fresh/.gitignore" || { echo "FAIL temp ignore"; fails=$((fails+1)); }
 new_repo "$TMP/explicit-openspec-disabled"
 run "$TMP/explicit-openspec-disabled" --openspec disabled >"$TMP/explicit-openspec-disabled.out"
 grep -A1 '^  openspec:' "$TMP/explicit-openspec-disabled/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL explicit OpenSpec disable"; fails=$((fails+1)); }
+[[ ! -e "$TMP/explicit-openspec-disabled/openspec" ]] || { echo "FAIL OpenSpec disabled but scaffold created"; fails=$((fails+1)); }
 new_repo "$TMP/single"
 run "$TMP/single" --context-file agents=enabled >"$TMP/single.out"
 [[ -f "$TMP/single/AGENTS.md" ]] || { echo "FAIL selected single file not installed"; fails=$((fails+1)); }

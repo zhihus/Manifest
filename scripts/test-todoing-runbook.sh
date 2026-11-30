@@ -44,7 +44,6 @@ require_text "$SKILL" "Integrated Todoing/OpenSpec task management" "integrated 
 require_text "$SKILL" "components.todoing.enabled: true" "Todoing precondition"
 require_text "$SKILL" "components.openspec.enabled: true" "OpenSpec precondition"
 require_text "$SKILL" "Do not run the installer as part of ordinary task management" "no installer rerun"
-require_text "$SKILL" "openspec init --tools none" "non-destructive OpenSpec bootstrap"
 require_text "$SKILL" "never install or update it automatically" "no automatic OpenSpec CLI installation"
 require_text "$SKILL" "Do not copy the packaged workflow reference into project context files" "reference remains packaged"
 forbid_text "$SKILL" "frozen next stage" "obsolete frozen stage"
