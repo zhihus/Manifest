@@ -4,7 +4,7 @@
 > **Status: draft**  
 > **Type: architecture decision**  
 > **Version: 0.1.0**  
-> **Updated: 2026-11-29**
+> **Updated: 2026-11-30**
 
 ## 1. Purpose
 
@@ -123,7 +123,7 @@ No persistent background process is required. Synchronization runs during projec
 
 The installer must:
 - preserve hooks not managed by Manifest;
-- modify/delete only entries with a stable Manifest ownership identifier;
+- modify/delete only entries managed by Manifest. Ownership is determined solely by the supported process-runner data: the fixed dispatcher command (`manifest-hook-dispatch`) plus the dedicated stable hook-ID argument (`<group>/<hook>`). No custom metadata fields are added to the ZCode configuration; a partial or ambiguous ownership match is an abort with no write;
 - be idempotent;
 - verify writes and report conflicts;
 - never enable a hook whose dependencies are ineffective;

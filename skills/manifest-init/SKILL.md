@@ -17,6 +17,9 @@ Use when the user asks to connect, initialize, install, or repair Manifest, or t
 - Verify checksum and schema before any write. Stop on mismatch, missing checksum, malformed switches or unsupported legacy format.
 - No automatic migration.
 - Todoing is enabled and OpenSpec is disabled by default; their switches are independent.
+- Hook synchronization: when the configuration has a `hooks:` section, init/update synchronizes the effective hook set into `.zcode/config.json` (object-valued `hooks.events`, dispatcher command plus stable hook-ID argument, no custom ZCode metadata fields). A configuration without a `hooks:` section is left untouched; enabling hooks requires an explicit migration.
+- `--sync-hooks` runs only the hook synchronization against an existing configuration; it never creates or rewrites the Manifest configuration.
+- Hook synchronization is idempotent and fail-closed: on abort it writes nothing to the ZCode configuration. No daemon or background process is started; ZCode reads hook configuration at session start, so changes apply on a new session or `/reload`, and new or modified hooks require manual Trust.
 - Each context file has an independent `context_files.<id>.enabled` switch. All context-file switches default to false; disabling a switch never deletes an existing file.
 - Supported IDs: `agents` (AGENTS.md), `llm-navigation` (llms.txt), `versioning` (VERSIONING.md), `releases` (RELEASES.md), `logging` (LOG_RULES.md), `code-rules` (CODE_RULES.md), `test-rules` (TEST_RULES.md), `commit-rules` (COMMIT_RULES.md), `version` (VERSION), `llmignore` (.llmignore).
 - Seven optional controls default to false: workflow preflight, Git hooks/checks, OpenSpec validation, tests, review gate, additional gates.
