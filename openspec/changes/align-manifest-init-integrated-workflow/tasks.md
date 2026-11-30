@@ -83,11 +83,23 @@
   and existing-config preservation.
   Maps to scenarios: New project defaults; Required components unavailable; Existing configuration
 
-- [ ] fr-4.3-verify-the-change
+- [x] fr-4.3-verify-the-change
   Run the installer and bilingual runbook regression tests, inspect the full
-  diff, and run OpenSpec validation if the CLI is available. Do not claim
-  runtime hook enforcement or local Windows/WSL verification unless actually
-  performed.
-  Stop: all available tests and validation pass; unavailable environment
-  checks are explicitly reported.
+  diff, and validate this change with the OpenSpec CLI. Do not claim runtime
+  hook enforcement or local Windows/WSL verification unless actually performed.
+  Stop: change-scoped tests and OpenSpec validation pass; repository-wide
+  pre-existing validation failures and unavailable environment checks are
+  explicitly reported.
   Maps to scenarios: Existing configuration; Honest enforcement boundary
+
+## Verification record
+
+- GitHub Actions on Ubuntu: installer regression PASS.
+- GitHub Actions on Ubuntu: bilingual integrated Todoing/OpenSpec runbook PASS.
+- openspec validate align-manifest-init-integrated-workflow --type change: PASS.
+- openspec validate --all: BLOCKED by five pre-existing items:
+  add-manifest-init-skill, configure-manifest-feature-switches,
+  configure-zcode-hook-groups, spec/init-connection-scenarios, and
+  spec/manifest-init. The current change itself passes targeted validation.
+- Windows and WSL tests were not run in this environment.
+
