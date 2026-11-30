@@ -223,24 +223,31 @@ if [[ "$HOST_OS" == unix ]]; then
   [[ "$LAUNCH_OUT" == *'"permissionDecision":"deny"'* ]] || { echo "FAIL unix launch deny JSON missing"; fails=$((fails+1)); }
 else
   # Windows: the entry point is the .cmd wrapper. Windows has no shebang, so
-  # ZCode launches a process hook through cmd.exe; PowerShell is used here as
-  # the native launcher because it passes the event on stdin and the exit code
-  # through faithfully without MSYS path mangling.
+  # ZCode launches a process hook through cmd.exe. The event is delivered to the
+  # wrapper's stdin through the native process API (Start-Process
+  # -RedirectStandardInput), which feeds the child faithfully on every host —
+  # unlike a PowerShell `Get-Content | & cmd` pipeline, which delivers no stdin
+  # when the child closes it early. The wrapper is launched with a minimal PATH
+  # that excludes any Perl directory, so it is proven independent of `perl`
+  # being on the launching shell's PATH (the exact condition that broke the
+  # GitHub windows-latest runner).
   ENTRY="$PROJ/.zcode/hooks/manifest-hook-dispatch.cmd"
   winpath(){ command -v cygpath >/dev/null 2>&1 && cygpath -w "$1" || printf '%s' "$1"; }
   WENTRY=$(winpath "$ENTRY")
   launch_cmd(){   # HOOKID EVENT_JSON
-    local id="$1" ev="$2" evf wevf
-    evf=$(mktemp)
+    local id="$1" ev="$2" evf wevf outf woutf
+    evf=$(mktemp); outf=$(mktemp)
     printf '%s' "$ev" >"$evf"
-    wevf=$(winpath "$evf")
-    # Run with a minimal PATH that deliberately excludes any Perl directory, so
-    # the wrapper is proven independent of `perl` being on the launching shell's
-    # PATH (the exact condition that broke the GitHub windows-latest runner).
-    LAUNCH_OUT=$(powershell.exe -NoProfile -Command \
-      "\$env:PATH='C:\Windows\system32;C:\Windows'; Get-Content -Raw '$wevf' | & '$WENTRY' '$id' 60000; exit \$LASTEXITCODE" 2>&1 | tr -d '\r')
-    LAUNCH_RC=$?
-    rm -f "$evf"
+    wevf=$(winpath "$evf"); woutf=$(winpath "$outf")
+    LAUNCH_RC=$(pwsh -NoProfile -Command "
+      \$env:PATH='C:\Windows\system32;C:\Windows';
+      \$a=@('/c','\"$WENTRY\"','$id','60000');
+      \$p=Start-Process -FilePath 'cmd.exe' -ArgumentList \$a \
+        -RedirectStandardInput '$wevf' -RedirectStandardOutput '$woutf' \
+        -NoNewWindow -Wait -PassThru;
+      \$p.ExitCode" 2>/dev/null | tr -d '\r')
+    LAUNCH_OUT=$(tr -d '\r' <"$outf" 2>/dev/null)
+    rm -f "$evf" "$outf"
   }
   launch_cmd session/project_context "$EV_SESSION" || true
   [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL win launch SessionStart rc=$LAUNCH_RC out=[$LAUNCH_OUT]"; fails=$((fails+1)); }
