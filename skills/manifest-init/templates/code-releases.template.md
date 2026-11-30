@@ -6,7 +6,7 @@
 
 ## Technical development checkpoint
 1. Verify develop and ensure the worktree is clean.
-2. Confirm VERSION and the next unused checkpoint sequence.
+2. Fetch tags from the configured origin; stop if synchronization fails. Confirm VERSION and the next unused checkpoint sequence across local and fetched remote tags.
 3. Create an annotated tag vX.Y.Z-dev.N on the exact develop commit.
 4. Push the tag when it must be shared.
 5. Do not create a GitHub Release for a checkpoint.
