@@ -80,5 +80,32 @@ else
 fi
 fi
 
+# --- sync error -> install.sh exits non-zero, no INIT OK, config unchanged ---
+# A hooks section with a handler ID that is not in the approved catalog makes
+# the synchronizer abort (fail-closed). install.sh must surface that as a
+# non-zero exit and must NOT print "INIT OK" (fix #10).
+new_repo "$TMP/syncfail"
+run "$TMP/syncfail" >"$TMP/syncfail-init.out"
+cat >> "$TMP/syncfail/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    g:
+      enabled: true
+      hooks:
+        unknown_handler:
+          enabled: true
+          event: PreToolUse
+          depends_on: []
+YAML
+printf 'sha256sum:%s\n' "$(sha256sum "$TMP/syncfail/.manifest/manifest.yaml" | awk '{print $1}')" > "$TMP/syncfail/.manifest/manifest.yaml.checksum"
+if run "$TMP/syncfail" >"$TMP/syncfail.out" 2>&1; then
+  echo "FAIL syncfail: install.sh should exit non-zero on sync abort"; fails=$((fails+1));
+else
+  grep -q 'INIT FAILED' "$TMP/syncfail.out" || { echo "FAIL syncfail: no INIT FAILED message"; fails=$((fails+1)); }
+  if grep -q 'INIT OK' "$TMP/syncfail.out"; then echo "FAIL syncfail: INIT OK printed on failure"; fails=$((fails+1)); fi
+  # Fail-closed: the ZCode config must not have been written.
+  [[ ! -e "$TMP/syncfail/.zcode/config.json" ]] || { echo "FAIL syncfail: config written despite abort"; fails=$((fails+1)); }
+fi
+
 echo "Regression failures: $fails"
 ((fails == 0))

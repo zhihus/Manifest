@@ -179,5 +179,98 @@ if out=$(run "$TMP/mgroup" 2>&1); then echo "FAIL mgroup accepted"; fails=$((fai
   echo "$out" | grep -q 'MISSING_GROUP' || { echo "FAIL mgroup code"; fails=$((fails+1)); }
 fi
 
+# --- missing enabled -> validation fails (no coercion to false) ---
+mk_fix "$TMP/noenabled"
+cat >"$TMP/noenabled/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    a:
+      hooks:
+        h1:
+          event: PreToolUse
+          depends_on: []
+YAML
+if out=$(run "$TMP/noenabled" 2>&1); then echo "FAIL noenabled accepted"; fails=$((fails+1)); else
+  echo "$out" | grep -q 'INVALID_BOOLEAN' || { echo "FAIL noenabled code"; fails=$((fails+1)); }
+fi
+
+# --- incorrect (non-boolean) enabled -> validation fails ---
+mk_fix "$TMP/badbool"
+cat >"$TMP/badbool/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    a:
+      enabled: yes
+      hooks:
+        h1:
+          enabled: 1
+          event: PreToolUse
+          depends_on: []
+YAML
+if out=$(run "$TMP/badbool" 2>&1); then echo "FAIL badbool accepted"; fails=$((fails+1)); else
+  echo "$out" | grep -q 'INVALID_BOOLEAN: group' || { echo "FAIL badbool group code"; fails=$((fails+1)); }
+  echo "$out" | grep -q 'INVALID_BOOLEAN: hook' || { echo "FAIL badbool hook code"; fails=$((fails+1)); }
+fi
+
+# --- empty matcher value -> validation fails ---
+mk_fix "$TMP/emptymatcher"
+cat >"$TMP/emptymatcher/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    a:
+      enabled: true
+      hooks:
+        h1:
+          enabled: true
+          event: PreToolUse
+          matcher: ""
+          depends_on: []
+YAML
+if out=$(run "$TMP/emptymatcher" 2>&1); then echo "FAIL emptymatcher accepted"; fails=$((fails+1)); else
+  echo "$out" | grep -q 'INVALID_MATCHER' || { echo "FAIL emptymatcher code"; fails=$((fails+1)); }
+fi
+
+# --- duplicate group declaration -> validation fails ---
+mk_fix "$TMP/dupgroup"
+cat >"$TMP/dupgroup/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    a:
+      enabled: true
+      hooks:
+        h1:
+          enabled: true
+          event: PreToolUse
+          depends_on: []
+    a:
+      enabled: false
+      hooks:
+        h2:
+          enabled: true
+          event: PreToolUse
+          depends_on: []
+YAML
+if out=$(run "$TMP/dupgroup" 2>&1); then echo "FAIL dupgroup accepted"; fails=$((fails+1)); else
+  echo "$out" | grep -q 'DUPLICATE_GROUP' || { echo "FAIL dupgroup code"; fails=$((fails+1)); }
+fi
+
+# --- invalid identifier (group and hook) -> validation fails ---
+mk_fix "$TMP/badid"
+cat >"$TMP/badid/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    bad-group:
+      enabled: true
+      hooks:
+        bad-hook-id:
+          enabled: true
+          event: PreToolUse
+          depends_on: []
+YAML
+if out=$(run "$TMP/badid" 2>&1); then echo "FAIL badid accepted"; fails=$((fails+1)); else
+  echo "$out" | grep -q 'INVALID_ID: group' || { echo "FAIL badid group code"; fails=$((fails+1)); }
+  echo "$out" | grep -q 'INVALID_ID: hook' || { echo "FAIL badid hook code"; fails=$((fails+1)); }
+fi
+
 echo "Regression failures: $fails"
 ((fails == 0))

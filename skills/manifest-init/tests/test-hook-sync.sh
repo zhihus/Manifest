@@ -12,6 +12,32 @@
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd); SYNC=$ROOT/scripts/hook-sync.pl
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; fails=0
+
+# The synchronizer's catalog gate (fix #5) rejects any effective hook ID that
+# is not in the approved handler catalog. The production catalog
+# (hook-catalog.json) contains only real handlers; the test fixture hook IDs
+# used below are registered through the MANIFEST_HOOK_CATALOG extension so the
+# gate accepts them. The handler name is irrelevant to the synchronizer (it
+# only checks ID presence), so a shared fixture name is used throughout.
+cat >"$TMP/catalog.json" <<'JSON'
+{
+  "session/legacy_hook": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "a/h1": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "a/h2": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "a/base": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "a/dependent": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "session/base": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "guard/dependent": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "g/hook_write": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "g/hook_edit": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "g/hook_nomatch": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "g/keep": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "g/drop": { "handler": "fixture_handler.pl", "contract": "allow" },
+  "g/h1": { "handler": "fixture_handler.pl", "contract": "allow" }
+}
+JSON
+export MANIFEST_HOOK_CATALOG="$TMP/catalog.json"
+
 run(){ perl "$SYNC" "$1/.manifest/manifest.yaml" "$1/.zcode/config.json"; }
 
 # jget FILE PATH — print the value at dotted PATH (hash keys / array
@@ -509,5 +535,52 @@ if out=$(run "$TMP/atomic" 2>&1); then echo "FAIL atomic accepted"; fails=$((fai
   echo "$out" | grep -q '"status":"aborted"' || { echo "FAIL atomic status"; fails=$((fails+1)); }
 fi
 [[ -d "$TMP/atomic/.zcode/config.json" ]] || { echo "FAIL atomic original (dir) not intact"; fails=$((fails+1)); }
+
+# --- 19. foreign matcher-group order is preserved (fix #9) ---
+# Foreign matcher groups keep their ORIGINAL relative order; Manifest-owned
+# groups are appended after them, never interleaved or re-sorted.
+mkdir -p "$TMP/forder/.manifest"
+cat >"$TMP/forder/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    write_guard:
+      enabled: true
+      hooks:
+        manifest_config_write_guard:
+          enabled: true
+          event: PreToolUse
+          matcher: "Write|Edit"
+          on_error: deny
+          depends_on: []
+YAML
+mkdir -p "$TMP/forder/.zcode"
+cat >"$TMP/forder/.zcode/config.json" <<'JSON'
+{
+  "hooks": {
+    "enabled": true,
+    "events": {
+      "PreToolUse": [
+        { "matcher": "zzz", "hooks": [ { "type": "process", "command": "foreign-zzz", "args": [] } ] },
+        { "matcher": "aaa", "hooks": [ { "type": "process", "command": "foreign-aaa", "args": [] } ] }
+      ]
+    }
+  }
+}
+JSON
+out=$(run "$TMP/forder") || { echo "FAIL forder exit"; fails=$((fails+1)); }
+# Three matcher groups: the two foreign groups (in original order) plus the
+# Manifest group appended last.
+n_forder=$(jget "$TMP/forder/.zcode/config.json" hooks.events.PreToolUse | perl -MJSON::PP -e 'local $/; my $t=<STDIN>; my $a=JSON::PP->new->decode($t); print scalar(@$a),"\n"')
+[[ "$n_forder" == "3" ]] || { echo "FAIL forder expected 3 groups got $n_forder"; fails=$((fails+1)); }
+# Foreign order preserved: zzz first, aaa second (NOT re-sorted to aaa,zzz).
+[[ "$(jget "$TMP/forder/.zcode/config.json" hooks.events.PreToolUse.0.matcher)" == "zzz" ]] || { echo "FAIL forder group0 must be zzz (original order)"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/forder/.zcode/config.json" hooks.events.PreToolUse.1.matcher)" == "aaa" ]] || { echo "FAIL forder group1 must be aaa (original order)"; fails=$((fails+1)); }
+# Manifest group appended last.
+[[ "$(jget "$TMP/forder/.zcode/config.json" hooks.events.PreToolUse.2.matcher)" == "Write|Edit" ]] || { echo "FAIL forder group2 must be the Manifest group"; fails=$((fails+1)); }
+# Foreign runners preserved intact.
+[[ "$(jget "$TMP/forder/.zcode/config.json" hooks.events.PreToolUse.0.hooks.0.command)" == "foreign-zzz" ]] || { echo "FAIL forder foreign-zzz runner lost"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/forder/.zcode/config.json" hooks.events.PreToolUse.1.hooks.0.command)" == "foreign-aaa" ]] || { echo "FAIL forder foreign-aaa runner lost"; fails=$((fails+1)); }
+# Manifest runner present in the appended group.
+has_runner "$TMP/forder/.zcode/config.json" "write_guard/manifest_config_write_guard" || { echo "FAIL forder manifest runner missing"; fails=$((fails+1)); }
 
 if [[ $fails -eq 0 ]]; then echo "OK: all hook-sync tests passed"; else echo "FAILED: $fails test(s) failed"; exit 1; fi
