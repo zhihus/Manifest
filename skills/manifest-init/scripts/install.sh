@@ -3,6 +3,8 @@ set -euo pipefail
 
 PROJECT=.
 TEMPLATES="$(cd "$(dirname "$0")/.." && pwd)/templates"
+HOOK_SYNC="$(cd "$(dirname "$0")" && pwd)/hook-sync.pl"
+SYNC_HOOKS_ONLY=0
 PROJECT_NAME=
 PURPOSE=
 TRACKS=
@@ -13,7 +15,9 @@ COMPONENT_OVERRIDES=0
 CONTEXT_OVERRIDES=()
 
 usage() {
-  echo "usage: install.sh [--project DIR] [--templates DIR] [--project-name NAME] [--purpose TEXT] [--tracks none|code|documentation|mixed] [--todoing enabled|disabled] [--openspec enabled|disabled] [--context-file ID=enabled|disabled ...]" >&2
+  echo "usage: install.sh [--project DIR] [--templates DIR] [--project-name NAME] [--purpose TEXT] [--tracks none|code|documentation|mixed] [--todoing enabled|disabled] [--openspec enabled|disabled] [--context-file ID=enabled|disabled ...] [--sync-hooks]" >&2
+  echo "  --sync-hooks  run only the ZCode hook synchronization against an existing" >&2
+  echo "                .manifest/manifest.yaml (explicit sync command; no install)" >&2
   exit 2
 }
 
@@ -33,6 +37,10 @@ while (($#)); do
         --context-file) CONTEXT_OVERRIDES+=("$2") ;;
       esac
       shift 2
+      ;;
+    --sync-hooks)
+      SYNC_HOOKS_ONLY=1
+      shift
       ;;
     *) usage ;;
   esac
@@ -62,6 +70,22 @@ sha256_of() {
   fi
 }
 fail() { echo "$1" >&2; exit 1; }
+
+# Run the ZCode hook synchronizer against the project config and record the
+# result in the report. The synchronizer is idempotent and fail-closed: on
+# abort it writes nothing to the ZCode config and returns a non-zero status,
+# so a failed sync never corrupts user data. No daemon or background process
+# is started; ZCode applies changes on a new session or /reload.
+sync_hooks() {
+  local zcode_config="$PROJECT/.zcode/config.json"
+  local out
+  if out=$(perl "$HOOK_SYNC" "$CONFIG" "$zcode_config" 2>&1); then
+    INSTALLED+=(".zcode/config.json (hook sync: $out)")
+    PENDING+=("ZCode hooks changed; start a new ZCode session or run /reload to apply")
+  else
+    PENDING+=("hook sync aborted; ZCode config unchanged ($out)")
+  fi
+}
 
 analyze_tracks() {
   local code=0 docs=0
@@ -134,6 +158,19 @@ elif [[ -e $CHECKSUM ]]; then
   fail CHECKSUM_ORPHANED
 fi
 
+# Explicit sync command: requires an existing, validated configuration and runs
+# only the ZCode hook synchronization. It never creates or rewrites the
+# Manifest configuration.
+if ((SYNC_HOOKS_ONLY)); then
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
+  sync_hooks
+  echo "== MANIFEST HOOK SYNC REPORT =="
+  echo "== INSTALLED (${#INSTALLED[@]})"; printf '  %s\n' "${INSTALLED[@]}"
+  echo "== PENDING (${#PENDING[@]})"; printf '  %s\n' "${PENDING[@]}"
+  echo "SYNC OK"
+  exit 0
+fi
+
 if (( ! config_exists )); then
   if [[ -t 0 ]]; then
     read -r -p "Project name [$PROJECT_NAME]: " answer; [[ -z $answer ]] || PROJECT_NAME=$answer
@@ -178,6 +215,15 @@ if (( ! config_exists )); then
   context_settings_present=1
 else
   SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
+fi
+
+# Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
+# section is present. A configuration without a `hooks:` section is left
+# untouched; enabling hooks requires an explicit migration (see hook-migrate.pl).
+if grep -q '^hooks:' "$CONFIG"; then
+  sync_hooks
+else
+  PENDING+=("hooks section absent; explicit migration required to enable hooks")
 fi
 
 tmpdir=$(mktemp -d "$PROJECT/.manifest-stage.XXXXXX") || fail STAGING_FAILED

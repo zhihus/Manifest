@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# hook-sync.pl — safe ZCode workspace-hook synchronizer (FR 2.2).
+# hook-sync.pl — safe ZCode workspace-hook synchronizer.
 #
 # Reads the `hooks:` section of .manifest/manifest.yaml, validates the
 # dependency graph, and synchronizes the effective hook set into the
@@ -13,27 +13,39 @@
 #             "global_switch":"true|false|absent","warnings":[...]}
 #   aborted: {"status":"aborted","errors":[...]}   (exit 1, no write)
 #
-# Ownership: an entry is Manifest-owned iff it has
-# manifestOwner == "manifest". Entries that carry manifestHookId without
-# manifestOwner are ambiguous and abort the sync. All foreign entries and
-# all unrelated top-level properties are preserved.
+# Ownership: an entry is Manifest-owned iff it is a process runner whose
+# command is the fixed dispatcher AND whose args carry the stable hook ID.
+# No custom JSON properties are added. Both identity parts must match before
+# an entry is updated or deleted. Foreign entries and unrelated top-level
+# properties are preserved.
 #
-# Dispatcher command (fixed, documented form):
-#   manifest-hook-dispatch <group>/<hook>
-# The dispatcher resolves the qualified hook ID to its handler; the hook
-# ID also serves as a secondary identity check for the entry.
+# Schema (native ZCode workspace hooks): hooks.events is an object keyed by
+# event name; each value is an array of matcher groups; each matcher group is
+# { matcher?, hooks: [...] }. Each process runner uses the supported fields
+# type/command/args/enabled and, when configured, timeoutMs and onError.
 #
-# Safety: the graph is validated before any write; malformed or
-# unsupported config.json aborts without writing; the global
-# hooks.enabled switch is never changed once present.
+# Safety: the graph is validated before any write; the result is serialized to
+# a temp file in the target directory, validated as JSON, and replaced with a
+# platform-safe atomic replacement (rename; on platforms where rename cannot
+# replace an existing file, a backup/restore fallback keeps the original
+# intact on failure). The global hooks.enabled switch is never changed once
+# present.
 
 use strict;
 use warnings;
 use JSON::PP ();
 
-# Fixed dispatcher command prefix (see header). The qualified hook ID
-# <group>/<hook> is appended as a single argument.
+# Fixed dispatcher command (documented form). The qualified hook ID
+# <group>/<hook> is appended as a single argument and serves as the second
+# identity part for ownership detection.
 my $DISPATCHER = 'manifest-hook-dispatch';
+
+# The seven supported ZCode events (case-sensitive, exact match).
+my @SUPPORTED_EVENTS = (
+    'SessionStart', 'UserPromptSubmit', 'PreToolUse',
+    'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Stop',
+);
+my %SUPPORTED_EVENT = map { $_ => 1 } @SUPPORTED_EVENTS;
 
 my $manifest_path = $ARGV[0] || '.manifest/manifest.yaml';
 my $config_path   = $ARGV[1] || '.zcode/config.json';
@@ -50,8 +62,8 @@ sub abort {
 }
 
 # ---------------------------------------------------------------------------
-# Read and parse the `hooks:` section (line-based, mirrors hook-validate.pl;
-# additionally captures `on_error` for blocking PreToolUse hooks).
+# Read and parse the `hooks:` section (line-based). Captures enabled, event,
+# matcher, on_error, timeout_ms, and depends_on for every hook.
 # ---------------------------------------------------------------------------
 my $text;
 {
@@ -65,9 +77,7 @@ my $text;
 }
 
 my %groups;      # group => { enabled => 0|1, hooks => { hook => {...} } }
-my %hook_ids;    # bare hook id => 1  (across all groups)
 my @parse_errors;
-
 my $in_hooks = 0;
 my $cur_group;
 my $cur_hook;
@@ -78,6 +88,15 @@ sub parse_bool {
     return 1 if defined $v && lc($v) eq 'true';
     return 0 if defined $v && lc($v) eq 'false';
     return undef;
+}
+
+# Strip a single pair of surrounding matching quotes from a scalar value.
+sub unquote {
+    my ($v) = @_;
+    return $v unless defined $v;
+    return $1 if $v =~ /^"(.*)"$/s;
+    return $1 if $v =~ /^'(.*)'$/s;
+    return $v;
 }
 
 sub parse_dep_list {
@@ -180,7 +199,9 @@ for my $raw (split /\n/, $text) {
         $groups{$cur_group}{hooks}{$cur_hook} = {
             enabled => 0,
             event => undef,
+            matcher => undef,
             on_error => undef,
+            timeout_ms => undef,
             depends_on => [],
         };
         next;
@@ -196,9 +217,16 @@ for my $raw (split /\n/, $text) {
             my $b = parse_bool($val);
             $hook->{enabled} = defined $b ? $b : 0;
         } elsif ($key eq 'event') {
-            $hook->{event} = $val;
+            my $e = unquote($val);
+            $hook->{event} = (defined $e && length $e) ? $e : undef;
+        } elsif ($key eq 'matcher') {
+            my $m = unquote($val);
+            $hook->{matcher} = (defined $m && length $m) ? $m : undef;
         } elsif ($key eq 'on_error') {
-            $hook->{on_error} = $val;
+            my $o = unquote($val);
+            $hook->{on_error} = (defined $o && length $o) ? $o : undef;
+        } elsif ($key eq 'timeout_ms') {
+            $hook->{timeout_ms} = $val;
         } elsif ($key eq 'depends_on') {
             my $list = parse_dep_list($val);
             if (defined $list) {
@@ -208,8 +236,9 @@ for my $raw (split /\n/, $text) {
                 $hook->{depends_on} = [];
                 $in_dep_block = 1;
             }
+        } else {
+            push @parse_errors, "PARSE_ERROR: unknown hook field '$key' in hook '$cur_group/$cur_hook'";
         }
-        # Other hook fields (matcher, ...) are ignored for synchronization.
         next;
     }
 
@@ -221,7 +250,9 @@ if (@parse_errors) {
 }
 
 # ---------------------------------------------------------------------------
-# Build the graph and validate (same rules as hook-validate.pl).
+# Build the graph and validate (duplicates, unknown deps, missing groups,
+# cycles, unsupported events, invalid matchers, invalid on_error, invalid
+# timeout_ms).
 # ---------------------------------------------------------------------------
 my @all_hooks;
 my %by_bare;
@@ -283,6 +314,51 @@ for my $q (sort keys %deps) {
         }
     }
     $resolved_deps{$q} = \@resolved;
+}
+
+# Field validation: events, matchers, on_error, timeout_ms.
+for my $q (sort keys %by_qualified) {
+    my ($g, $h) = split m{/}, $q, 2;
+    my $hook = $groups{$g}{hooks}{$h};
+
+    # event: required, must be a supported event.
+    if (!defined $hook->{event} || !length $hook->{event}) {
+        push @errors, "MISSING_EVENT: hook '$q' has no event field";
+    } elsif (!exists $SUPPORTED_EVENT{$hook->{event}}) {
+        push @errors, "UNSUPPORTED_EVENT: hook '$q' uses unsupported event '$hook->{event}'";
+    }
+
+    # matcher: optional; when supplied must be a valid non-empty value.
+    if (defined $hook->{matcher} && length $hook->{matcher}) {
+        if ($hook->{matcher} =~ /^[A-Za-z0-9_|]+$/) {
+            # name-list matcher: at least one non-empty name.
+            my @names = grep { length } split /\|/, $hook->{matcher};
+            push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' has no names"
+                unless @names;
+        } else {
+            # regex matcher: must compile.
+            my $ok = eval { my $re = qr{$hook->{matcher}}; 1 };
+            push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' is not a valid regular expression"
+                unless $ok;
+        }
+    }
+
+    # on_error: optional; when supplied must be allow or deny.
+    if (defined $hook->{on_error} && length $hook->{on_error}) {
+        if ($hook->{on_error} ne 'allow' && $hook->{on_error} ne 'deny') {
+            push @errors, "UNSUPPORTED_ON_ERROR: hook '$q' on_error must be 'allow' or 'deny', got '$hook->{on_error}'";
+        } elsif ($hook->{on_error} eq 'deny'
+                 && (defined $hook->{event} && $hook->{event} ne 'PreToolUse')) {
+            push @errors, "UNSUPPORTED_ON_ERROR: hook '$q' on_error 'deny' applies only to PreToolUse";
+        }
+    }
+
+    # timeout_ms: optional; when supplied must be a positive integer.
+    if (defined $hook->{timeout_ms} && length $hook->{timeout_ms}) {
+        if ($hook->{timeout_ms} !~ /^\d+$/ || $hook->{timeout_ms} < 1) {
+            push @errors, "INVALID_TIMEOUT: hook '$q' timeout_ms must be a positive integer, got '$hook->{timeout_ms}'";
+        }
+    }
 }
 
 if (@errors) {
@@ -354,38 +430,30 @@ for my $q (sort @all_hooks) {
 }
 
 # ---------------------------------------------------------------------------
-# Desired Manifest-owned ZCode entries from the effective set.
+# Desired Manifest-owned process runners, keyed by hook ID.
 # ---------------------------------------------------------------------------
-my %desired;        # "<group>/<hook>" => entry hashref
+my %desired;        # "<group>/<hook>" => runner hashref
 for my $q (@effective_list) {
     my ($g, $h) = split m{/}, $q, 2;
     my $hook = $groups{$g}{hooks}{$h};
 
-    # Catalog check: only hook IDs defined in the `hooks:` section may be
-    # registered. (Trivially true here; kept as a defensive guard so a
-    # future catalog change cannot silently register unknown handlers.)
-    abort(["UNKNOWN_HANDLER: effective hook '$q' is not in the handler catalog"])
-        unless exists $by_qualified{$q};
-
-    abort(["MISSING_EVENT: hook '$q' has no event field"])
-        unless defined $hook->{event} && length $hook->{event};
-
-    my $entry = {
-        event => $hook->{event},
-        runner => 'process',
-        command => "$DISPATCHER $q",
-        manifestOwner => 'manifest',
-        manifestHookId => $q,
+    my $runner = {
+        type => 'process',
+        command => $DISPATCHER,
+        args => [$q],
+        enabled => JSON::PP::true,
     };
-    if ($hook->{event} eq 'PreToolUse'
-        && defined $hook->{on_error} && $hook->{on_error} eq 'deny') {
-        $entry->{onError} = 'deny';
+    if (defined $hook->{timeout_ms} && length $hook->{timeout_ms}) {
+        $runner->{timeoutMs} = $hook->{timeout_ms} + 0;
     }
-    $desired{$q} = $entry;
+    if (defined $hook->{on_error} && $hook->{on_error} eq 'deny') {
+        $runner->{onError} = 'deny';
+    }
+    $desired{$q} = $runner;
 }
 
 # ---------------------------------------------------------------------------
-# Read the existing .zcode/config.json (if any).
+# Read the existing .zcode/config.json (if any). Validate structure.
 # ---------------------------------------------------------------------------
 my $had_file = -f $config_path;
 my $config;
@@ -404,8 +472,8 @@ if ($had_file) {
         abort(['UNSUPPORTED_STRUCTURE: hooks must be an object'])
             unless ref($config->{hooks}) eq 'HASH';
         if (exists $config->{hooks}{events}) {
-            abort(['UNSUPPORTED_STRUCTURE: hooks.events must be an array'])
-                unless ref($config->{hooks}{events}) eq 'ARRAY';
+            abort(['UNSUPPORTED_STRUCTURE: hooks.events must be an object keyed by event'])
+                unless ref($config->{hooks}{events}) eq 'HASH';
         }
     }
 } else {
@@ -417,25 +485,69 @@ $hooks_obj = {} unless ref($hooks_obj) eq 'HASH';
 
 # ---------------------------------------------------------------------------
 # Partition existing hooks.events into foreign and Manifest-owned entries.
+# Ownership: a process runner whose command basename is the dispatcher AND
+# whose args carry a hook ID. Both parts must match; partial matches abort.
 # ---------------------------------------------------------------------------
-my @foreign;
-my %owned_ids;      # manifestHookId of existing Manifest-owned entries
-for my $e (@{$hooks_obj->{events} || []}) {
-    abort(['UNSUPPORTED_STRUCTURE: hooks.events entries must be objects'])
-        unless ref($e) eq 'HASH';
-    if (exists $e->{manifestHookId} && !exists $e->{manifestOwner}) {
-        abort(['AMBIGUOUS_OWNERSHIP: entry has manifestHookId without manifestOwner']);
+my %owned_ids;      # hook ID => 1  (existing Manifest-owned entries)
+my @owned_ids_dup;  # duplicate detection
+
+sub is_dispatcher_command {
+    my ($cmd) = @_;
+    return 0 unless defined $cmd && ref($cmd) eq '';
+    # Accept the bare dispatcher name or a path whose basename is the
+    # dispatcher (with or without a .pl extension).
+    my $base = $cmd;
+    $base =~ s{.*/}{};
+    $base =~ s{\\.pl\z}{};
+    return $base eq $DISPATCHER;
+}
+
+sub extract_hook_id {
+    my ($args) = @_;
+    return undef unless ref($args) eq 'ARRAY';
+    for my $a (@$args) {
+        next unless defined $a && ref($a) eq '';
+        return $a if $a =~ m{^[^/]+/[^/]+$};
     }
-    if (exists $e->{manifestOwner} && $e->{manifestOwner} eq 'manifest') {
-        my $id = $e->{manifestHookId};
-        abort(['AMBIGUOUS_OWNERSHIP: manifest-owned entry without manifestHookId'])
-            unless defined $id && ref($id) eq '';
-        abort(['AMBIGUOUS_OWNERSHIP: duplicate manifest-owned entry for ' . $id])
-            if exists $owned_ids{$id};
-        $owned_ids{$id} = 1;
-    } else {
-        push @foreign, $e;
+    return undef;
+}
+
+for my $event (sort keys %{$hooks_obj->{events} || {}}) {
+    my $groups_arr = $hooks_obj->{events}{$event};
+    abort(['UNSUPPORTED_STRUCTURE: hooks.events.' . $event . ' must be an array of matcher groups'])
+        unless ref($groups_arr) eq 'ARRAY';
+    for my $mg (@$groups_arr) {
+        abort(['UNSUPPORTED_STRUCTURE: matcher group must be an object'])
+            unless ref($mg) eq 'HASH';
+        my $hooks_arr = $mg->{hooks};
+        next unless defined $hooks_arr;
+        abort(['UNSUPPORTED_STRUCTURE: matcher group hooks must be an array'])
+            unless ref($hooks_arr) eq 'ARRAY';
+        for my $runner (@$hooks_arr) {
+            abort(['UNSUPPORTED_STRUCTURE: hook runner must be an object'])
+                unless ref($runner) eq 'HASH';
+            my $is_proc = (defined $runner->{type} && $runner->{type} eq 'process');
+            my $is_disp = is_dispatcher_command($runner->{command});
+            my $hook_id = $is_proc ? extract_hook_id($runner->{args}) : undef;
+            if ($is_disp && $is_proc && defined $hook_id) {
+                # Both identity parts match: Manifest-owned.
+                if (exists $owned_ids{$hook_id}) {
+                    push @owned_ids_dup, $hook_id;
+                } else {
+                    $owned_ids{$hook_id} = 1;
+                }
+            } elsif ($is_disp && $is_proc && !defined $hook_id) {
+                abort(['AMBIGUOUS_OWNERSHIP: dispatcher entry without a hook ID argument']);
+            } elsif ($is_disp && !$is_proc) {
+                abort(['AMBIGUOUS_OWNERSHIP: dispatcher command with a non-process runner']);
+            }
+            # Foreign entries (not dispatcher, or dispatcher without ID) are
+            # preserved as-is; no action needed here.
+        }
     }
+}
+if (@owned_ids_dup) {
+    abort(['AMBIGUOUS_OWNERSHIP: duplicate Manifest-owned entry for ' . join(', ', sort @owned_ids_dup)]);
 }
 
 # ---------------------------------------------------------------------------
@@ -471,16 +583,101 @@ if ($had_file) {
 }
 
 # ---------------------------------------------------------------------------
-# Build the new events array: foreign entries (original order) followed by
-# the desired Manifest entries (sorted by hook ID for determinism).
+# Reconstruct hooks.events (object keyed by event).
+#
+# For each event (union of existing and desired), build a deterministic array
+# of matcher groups. Manifest-owned runner slots are rebuilt from the desired
+# set; foreign runners are preserved in their original matcher groups.
 # ---------------------------------------------------------------------------
-my @new_events = @foreign;
-push @new_events, map { $desired{$_} } sort keys %desired;
-$hooks_obj->{events} = \@new_events;
+my %events;    # event => [ matcher groups ]
+
+# Index existing matcher groups by (event, matcher) so we can preserve
+# foreign runners and locate Manifest-owned slots.
+my %existing_by_em;    # "<event>\x00<matcher|->" => [ matcher groups ]
+for my $event (sort keys %{$hooks_obj->{events} || {}}) {
+    my $groups_arr = $hooks_obj->{events}{$event};
+    for my $mg (@$groups_arr) {
+        my $m = (defined $mg->{matcher} && length $mg->{matcher}) ? $mg->{matcher} : '-';
+        push @{$existing_by_em{"$event\x00$m"}}, $mg;
+    }
+}
+
+# Desired (event, matcher) pairs.
+my %desired_by_em;    # "<event>\x00<matcher|->" => [ hook IDs ]
+for my $q (sort keys %desired) {
+    my ($g, $h) = split m{/}, $q, 2;
+    my $hook = $groups{$g}{hooks}{$h};
+    my $event = $hook->{event};
+    my $m = (defined $hook->{matcher} && length $hook->{matcher}) ? $hook->{matcher} : '-';
+    push @{$desired_by_em{"$event\x00$m"}}, $q;
+}
+
+# Union of (event, matcher) keys.
+my %em_keys;
+$em_keys{$_} = 1 for keys %existing_by_em;
+$em_keys{$_} = 1 for keys %desired_by_em;
+
+for my $em (sort keys %em_keys) {
+    my ($event, $m) = split /\x00/, $em, 2;
+    my @new_groups;
+
+    # Existing matcher groups for this (event, matcher): preserve foreign
+    # runners, drop Manifest-owned runners (they will be rebuilt).
+    for my $mg (@{$existing_by_em{$em} || []}) {
+        my @kept;
+        for my $runner (@{$mg->{hooks} || []}) {
+            my $is_disp = is_dispatcher_command($runner->{command});
+            my $is_proc = (defined $runner->{type} && $runner->{type} eq 'process');
+            my $hook_id = ($is_disp && $is_proc) ? extract_hook_id($runner->{args}) : undef;
+            if ($is_disp && $is_proc && defined $hook_id) {
+                # Manifest-owned: drop (rebuilt below).
+            } else {
+                push @kept, $runner;
+            }
+        }
+        if (@kept) {
+            my $new_mg = { hooks => \@kept };
+            $new_mg->{matcher} = $mg->{matcher} if defined $mg->{matcher} && length $mg->{matcher};
+            push @new_groups, $new_mg;
+        }
+    }
+
+    # Desired Manifest runners for this (event, matcher): add as a single
+    # matcher group (deterministic order by hook ID).
+    if (exists $desired_by_em{$em}) {
+        my @runners = map { $desired{$_} } sort @{$desired_by_em{$em}};
+        my $new_mg = { hooks => \@runners };
+        $new_mg->{matcher} = $m if $m ne '-';
+        push @new_groups, $new_mg;
+    }
+
+    # Sort matcher groups deterministically: by matcher (absent first), then
+    # by the first hook ID.
+    @new_groups = sort {
+        my $ma = (defined $a->{matcher} ? $a->{matcher} : '');
+        my $mb = (defined $b->{matcher} ? $b->{matcher} : '');
+        $ma cmp $mb
+            || first_hook_id($a) cmp first_hook_id($b);
+    } @new_groups;
+
+    push @{$events{$event}}, @new_groups if @new_groups;
+}
+
+sub first_hook_id {
+    my ($mg) = @_;
+    my $hooks = $mg->{hooks} || [];
+    for my $r (@$hooks) {
+        my $id = extract_hook_id($r->{args});
+        return $id if defined $id;
+    }
+    return '';
+}
+
+$hooks_obj->{events} = \%events;
 $config->{hooks} = $hooks_obj;
 
 # ---------------------------------------------------------------------------
-# Report: added / removed / unchanged by manifestHookId.
+# Report: added / removed / unchanged by hook ID.
 # ---------------------------------------------------------------------------
 my @added;
 my @removed;
@@ -497,18 +694,61 @@ for my $q (sort keys %owned_ids) {
 }
 
 # ---------------------------------------------------------------------------
-# Write (only reached when everything is valid).
+# Write (only reached when everything is valid): serialize to a temp file in
+# the target directory, validate the serialized JSON, then replace atomically.
 # ---------------------------------------------------------------------------
 {
     my $dir = $config_path;
     $dir =~ s{/[^/]+$}{};
+    $dir =~ s{\\[^\\]+$}{};
     if (length $dir && !-d $dir) {
         mkdir($dir) or abort(['IO_ERROR: cannot create directory ' . $dir . ": $!"]);
     }
-    open(my $fh, '>', $config_path)
-        or abort(['IO_ERROR: cannot write ' . $config_path . ": $!"]);
-    print {$fh} JSON::PP->new->canonical(1)->utf8(0)->encode($config), "\n";
-    close $fh or abort(['IO_ERROR: cannot close ' . $config_path . ": $!"]);
+    $dir = '.' unless length $dir;
+
+    my $serialized = JSON::PP->new->canonical(1)->utf8(0)->encode($config);
+    $serialized .= "\n";
+
+    # Serialize to a temp file in the target directory.
+    my $tmp = "$dir/.hook-sync.$$";
+    open(my $fh, '>', $tmp)
+        or abort(['IO_ERROR: cannot create temp file ' . $tmp . ": $!"]);
+    print {$fh} $serialized or abort(['IO_ERROR: cannot write ' . $tmp . ": $!"]);
+    close $fh or abort(['IO_ERROR: cannot close ' . $tmp . ": $!"]);
+
+    # Validate the serialized result by re-reading and parsing it.
+    open(my $vf, '<', $tmp) or abort(['IO_ERROR: cannot re-read ' . $tmp . ": $!"]);
+    local $/;
+    my $recheck = <$vf>;
+    close $vf;
+    my $redecoded = eval { JSON::PP->new->utf8(0)->decode($recheck) };
+    # NOTE: do NOT unlink $tmp here. The atomic replacement below renames the
+    # temp file into place; deleting it first would break the rename.
+    abort(['SERIALIZATION_FAILED: serialized output is not valid JSON'])
+        unless defined $redecoded && ref($redecoded) eq 'HASH';
+
+    # Atomic replacement: rename over the target. On platforms where rename
+    # cannot replace an existing file, fall back to backup/restore so the
+    # original stays intact on failure.
+    if (!rename($tmp, $config_path)) {
+        # Fallback: back up the original, delete it, rename the temp into
+        # place; restore the backup if the rename fails.
+        my $backup = "$dir/.hook-sync-backup.$$";
+        if (!copy_file($config_path, $backup)) {
+            unlink $tmp;
+            abort(['IO_ERROR: cannot back up ' . $config_path . ": $!"]);
+        }
+        if (!unlink($config_path)) {
+            unlink $backup;
+            unlink $tmp;
+            abort(['IO_ERROR: cannot remove ' . $config_path . ": $!"]);
+        }
+        if (!rename($tmp, $config_path)) {
+            rename($backup, $config_path);
+            abort(['IO_ERROR: atomic replacement failed; original restored']);
+        }
+        unlink $backup;
+    }
 }
 
 emit({
@@ -520,3 +760,15 @@ emit({
     warnings => \@warnings,
 });
 exit 0;
+
+sub copy_file {
+    my ($src, $dst) = @_;
+    open(my $in, '<:raw', $src) or return 0;
+    local $/;
+    my $data = <$in>;
+    close $in;
+    open(my $out, '>:raw', $dst) or return 0;
+    print {$out} $data or do { close $out; return 0; };
+    close $out or return 0;
+    return 1;
+}

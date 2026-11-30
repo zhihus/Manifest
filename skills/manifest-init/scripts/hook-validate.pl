@@ -80,6 +80,16 @@ sub parse_bool {
     return undef;
 }
 
+# Strip a single pair of surrounding matching quotes from a scalar value.
+# Unquoted values are returned unchanged.
+sub unquote {
+    my ($v) = @_;
+    return $v unless defined $v;
+    return $1 if $v =~ /^"(.*)"$/s;
+    return $1 if $v =~ /^'(.*)'$/s;
+    return $v;
+}
+
 sub parse_dep_list {
     my ($val) = @_;
     # Flow style: [] or [a, b/c, d]
@@ -159,7 +169,7 @@ for my $raw (split /\n/, $text) {
         $cur_group = $key;
         $cur_hook = undef;
         $in_dep_block = 0;
-        $groups{$cur_group} = { enabled => 0, hooks => {} };
+        $groups{$cur_group} = { enabled => 0, enabled_raw => undef, hooks => {} };
         next;
     }
 
@@ -172,6 +182,7 @@ for my $raw (split /\n/, $text) {
         if ($key eq 'enabled') {
             my $b = parse_bool($val);
             $groups{$cur_group}{enabled} = defined $b ? $b : 0;
+            $groups{$cur_group}{enabled_raw} = $val;
         } elsif ($key eq 'hooks') {
             # entering the group's hooks; nothing to store
         } else {
@@ -190,7 +201,11 @@ for my $raw (split /\n/, $text) {
         $in_dep_block = 0;
         $groups{$cur_group}{hooks}{$cur_hook} = {
             enabled => 0,
+            enabled_raw => undef,
             event => undef,
+            matcher => undef,
+            on_error => undef,
+            timeout_ms => undef,
             depends_on => [],
         };
         next;
@@ -206,8 +221,18 @@ for my $raw (split /\n/, $text) {
         if ($key eq 'enabled') {
             my $b = parse_bool($val);
             $hook->{enabled} = defined $b ? $b : 0;
+            $hook->{enabled_raw} = $val;
         } elsif ($key eq 'event') {
-            $hook->{event} = $val;
+            my $e = unquote($val);
+            $hook->{event} = (defined $e && length $e) ? $e : undef;
+        } elsif ($key eq 'matcher') {
+            my $m = unquote($val);
+            $hook->{matcher} = (defined $m && length $m) ? $m : undef;
+        } elsif ($key eq 'on_error') {
+            my $o = unquote($val);
+            $hook->{on_error} = (defined $o && length $o) ? $o : undef;
+        } elsif ($key eq 'timeout_ms') {
+            $hook->{timeout_ms} = $val;
         } elsif ($key eq 'depends_on') {
             my $list = parse_dep_list($val);
             if (defined $list) {
@@ -218,8 +243,8 @@ for my $raw (split /\n/, $text) {
                 $in_dep_block = 1;
             }
         } else {
-            # Other hook fields (matcher, on_error, ...) are ignored for
-            # validation but must not break parsing.
+            push @parse_errors,
+                "PARSE_ERROR: unknown hook field '$key' in hook '$cur_group/$cur_hook'";
         }
         next;
     }
@@ -298,6 +323,81 @@ for my $q (sort keys %deps) {
         }
     }
     $resolved_deps{$q} = \@resolved;
+}
+
+# ---------------------------------------------------------------------------
+# Field validation (FR 2.1): explicit booleans, supported events, valid
+# non-empty matchers, supported on_error, positive-integer timeout_ms.
+# Invalid values are errors; they are never coerced or silently defaulted.
+# ---------------------------------------------------------------------------
+my @SUPPORTED_EVENTS = (
+    'SessionStart', 'UserPromptSubmit', 'PreToolUse',
+    'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Stop',
+);
+my %SUPPORTED_EVENT = map { $_ => 1 } @SUPPORTED_EVENTS;
+
+sub is_explicit_bool {
+    my ($v) = @_;
+    return 0 unless defined $v;
+    my $l = lc $v;
+    return ($l eq 'true' || $l eq 'false') ? 1 : 0;
+}
+
+# Group switches: explicit boolean required.
+for my $g (sort keys %groups) {
+    unless (is_explicit_bool($groups{$g}{enabled_raw})) {
+        push @errors, "INVALID_BOOLEAN: group '$g' 'enabled' must be an explicit true/false boolean";
+    }
+}
+
+# Hook fields.
+for my $g (sort keys %groups) {
+    for my $h (sort keys %{$groups{$g}{hooks}}) {
+        my $q = "$g/$h";
+        my $hook = $groups{$g}{hooks}{$h};
+
+        # enabled: explicit boolean required.
+        unless (is_explicit_bool($hook->{enabled_raw})) {
+            push @errors, "INVALID_BOOLEAN: hook '$q' 'enabled' must be an explicit true/false boolean";
+        }
+
+        # event: required and supported.
+        if (!defined $hook->{event} || !length $hook->{event}) {
+            push @errors, "MISSING_EVENT: hook '$q' has no event field";
+        } elsif (!exists $SUPPORTED_EVENT{$hook->{event}}) {
+            push @errors, "UNSUPPORTED_EVENT: hook '$q' uses unsupported event '$hook->{event}'";
+        }
+
+        # matcher: optional; when supplied must be valid and non-empty.
+        if (defined $hook->{matcher} && length $hook->{matcher}) {
+            if ($hook->{matcher} =~ /^[A-Za-z0-9_|]+$/) {
+                my @names = grep { length } split /\|/, $hook->{matcher};
+                push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' has no names"
+                    unless @names;
+            } else {
+                my $ok = eval { my $re = qr{$hook->{matcher}}; 1 };
+                push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' is not a valid regular expression"
+                    unless $ok;
+            }
+        }
+
+        # on_error: optional; allow or deny; deny applies only to PreToolUse.
+        if (defined $hook->{on_error} && length $hook->{on_error}) {
+            if ($hook->{on_error} ne 'allow' && $hook->{on_error} ne 'deny') {
+                push @errors, "UNSUPPORTED_ON_ERROR: hook '$q' on_error must be 'allow' or 'deny', got '$hook->{on_error}'";
+            } elsif ($hook->{on_error} eq 'deny'
+                     && (defined $hook->{event} && $hook->{event} ne 'PreToolUse')) {
+                push @errors, "UNSUPPORTED_ON_ERROR: hook '$q' on_error 'deny' applies only to PreToolUse";
+            }
+        }
+
+        # timeout_ms: optional; when supplied must be a positive integer.
+        if (defined $hook->{timeout_ms} && length $hook->{timeout_ms}) {
+            if ($hook->{timeout_ms} !~ /^\d+$/ || $hook->{timeout_ms} < 1) {
+                push @errors, "INVALID_TIMEOUT: hook '$q' timeout_ms must be a positive integer, got '$hook->{timeout_ms}'";
+            }
+        }
+    }
 }
 
 if (@errors) {
