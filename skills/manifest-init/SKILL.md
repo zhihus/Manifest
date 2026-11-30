@@ -20,7 +20,8 @@ Use when the user asks to connect, initialize, install, or repair Manifest, or t
 - Hook synchronization is idempotent and fail-closed: on abort it writes nothing to ZCode configuration. No daemon or background process is started; ZCode reads hook configuration at session start, so changes apply on a new session or `/reload`, and new or modified hooks require manual Trust.
 - Each context file has an independent `context_files.<id>.enabled` switch. All context-file switches default to false; disabling a switch never deletes an existing file.
 - Supported context IDs: `agents` (AGENTS.md), `llm-navigation` (llms.txt), `versioning` (VERSIONING.md), `releases` (RELEASES.md), `logging` (LOG_RULES.md), `code-rules` (CODE_RULES.md), `test-rules` (TEST_RULES.md), `commit-rules` (COMMIT_RULES.md), `version` (VERSION), `llmignore` (.llmignore).
-- Seven optional controls default to false: workflow preflight, Git hooks/checks, OpenSpec validation, tests, review gate, and additional gates.
+- Seven optional controls default to false: workflow preflight, Git hooks/checks, OpenSpec validation, automated test execution, additional review gate, and additional gates.
+- For code changes, the Tester always prepares tests from the OpenSpec spec before implementation; `checks.tests.enabled` controls only whether automated test commands are run.
 - Mandatory integrity and installer safety checks are never switchable.
 - `temp/` must be excluded from Git; add the rule only if absent.
 - Todoing's binary is user-managed. Never download or update it, and never initialize over an existing store or legacy data.

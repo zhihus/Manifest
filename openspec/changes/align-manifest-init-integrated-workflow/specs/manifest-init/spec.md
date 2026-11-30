@@ -113,6 +113,27 @@ context files to be copied or enabled.
 - THEN it uses its packaged references
 - AND does not copy or enable project context files
 
+### Requirement: Test-first preparation for code changes
+
+For code changes, the Tester MUST prepare tests from the OpenSpec specification
+before implementation begins. The optional `checks.tests.enabled` switch
+controls automated test execution only; it MUST NOT disable test preparation.
+
+#### Scenario: Code change uses TEST FIRST
+
+- GIVEN an approved code change with executable requirements
+- WHEN implementation is prepared
+- THEN the Tester derives tests from the OpenSpec scenarios/properties first
+- AND the Implementer receives those tests before writing implementation code
+
+#### Scenario: Automated test execution is disabled
+
+- GIVEN `checks.tests.enabled` is false
+- WHEN the workflow reaches automated test execution
+- THEN test commands are marked `SKIPPED`
+- AND the Tester still prepares tests before implementation
+- AND skipped execution is never reported as passed
+
 ### Requirement: Honest enforcement boundary
 
 The skill MUST identify the Main Orchestrator as the only Todoing API client

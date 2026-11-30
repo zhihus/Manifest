@@ -90,6 +90,10 @@ require_text "$RU" "процедурным, а не технической за�
 require_text "$EN" "procedural, not technical enforcement" "English honest access boundary"
 require_text "$RU" "дополнительный автоматизированный Review/verify-гейт" "Russian optional review gate semantics"
 require_text "$EN" "additional automated Review/verify gate" "English optional review gate semantics"
+require_text "$RU" "Тестировщик обязателен для кодовых изменений" "Russian mandatory TEST FIRST"
+require_text "$EN" "The Tester is mandatory for code changes" "English mandatory TEST FIRST"
+require_text "$RU" "при `false` команды тестирования пропускаются" "Russian optional test execution"
+require_text "$EN" "test commands are skipped with status `SKIPPED`" "English optional test execution"
 
 # Preserve API operations, statuses, and lock timing in both runbooks.
 for file in "$RU" "$EN"; do

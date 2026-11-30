@@ -33,7 +33,7 @@ For `format_version: 1`, the following independent switches apply:
 | `checks.git_hooks.enabled` | `false` | Install/run Manifest Git hooks |
 | `checks.git_checks.enabled` | `false` | Run additional Manifest Git checks |
 | `checks.openspec_validation.enabled` | `false` | Run `openspec validate` |
-| `checks.tests.enabled` | `false` | Run tests |
+| `checks.tests.enabled` | `false` | Run automated tests; Tester test preparation remains mandatory |
 | `checks.review_gate.enabled` | `false` | Run an additional automated Review/verify gate; independent role Review remains mandatory |
 | `checks.additional_gates.enabled` | `false` | Run other optional control mechanisms |
 
@@ -75,7 +75,7 @@ gates the transition to the next step. This preserves the core invariant:
 | 2 | spec.md (required) | Analyst | proposal → scenarios, edge cases, PBT |
 | 3 | design.md (when needed) | Architect | proposal + spec → solution (optional) |
 | 4 | tasks.md (required) | Planner | spec + design → atomic task checklist |
-| 5.1 | tests (when checks.tests.enabled) | Tester | spec properties → tests before code |
+| 5.1 | tests (mandatory for code) | Tester | spec properties → tests before implementation; execution controlled by checks.tests |
 | 5.2 | code or document | Implementer / Documenter | tasks + spec → implementation |
 | 6 | independent Review | Reviewer (mandatory) | artifacts + spec → `approved` / `changes_requested` |
 | 7 | OpenSpec change archive | Orchestrator | all required checks pass → specs updated |
@@ -132,7 +132,7 @@ wave structure valid. Fail → back to Planner.
 
 ### 2.5. Apply (Tester → Implementer / Documenter)
 
-Two distinct roles, in that order. Launch the Tester only when `checks.tests.enabled: true`; when `false`, skip step 5.1 and the Tester with status `SKIPPED`. Implementation continues without running tests.
+The Tester is mandatory for code changes and always prepares tests before implementation. `checks.tests.enabled` controls only automated test execution: when `false`, test commands are skipped with status `SKIPPED`, but the Tester is not skipped. Documentation-only changes do not require a test-writing step.
 
 #### 2.5.1. The Tester writes tests before implementation
 

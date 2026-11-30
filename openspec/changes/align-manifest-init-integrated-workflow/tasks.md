@@ -46,7 +46,9 @@
   Update `workflow/README.ru.md` and `workflow/README.en.md`: both component
   defaults true; disabled component blocks ordinary project changes; remove
   the Todoing-only workflow branch; preserve lifecycle, API compatibility,
-  lock, Review, archive, cancellation, and recovery rules. Remove the
+  lock, Review, archive, cancellation, and recovery rules. Make Tester
+  preparation mandatory for code changes while keeping the tests switch limited
+  to automated test execution. Remove the
   hardcoded single-active-task statement; do not introduce a new concurrency
   limit or account-identity rule in this change.
   Stop: RU/EN describe identical integrated behavior and contain no
