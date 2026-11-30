@@ -40,7 +40,6 @@ for file in "$CONTRACT_RU" "$CONTRACT_EN" "$BOOTSTRAP" "$TODOING_AGENT" "$RU" "$
   require_text "$file" "6acca6087fbd4b39ad0dcd5f12db52dc4d84b163" "compatible Todoing build"
 done
 
-# Skill selection and packaged runtime contract.
 require_text "$SKILL" "Integrated Todoing/OpenSpec task management" "integrated runtime mode"
 require_text "$SKILL" "components.todoing.enabled: true" "Todoing precondition"
 require_text "$SKILL" "components.openspec.enabled: true" "OpenSpec precondition"
@@ -65,11 +64,9 @@ require_text "$BOOTSTRAP" "both `components.todoing.enabled` and" "bootstrap req
 require_text "$BOOTSTRAP" "components.openspec.enabled" "bootstrap OpenSpec requirement"
 require_text "$BOOTSTRAP" "exactly one linked OpenSpec change" "bootstrap task/change mapping"
 
-# Both languages must agree on defaults, mandatory linkage and lifecycle.
 for file in "$RU" "$EN"; do
   require_text "$file" "| `components.todoing.enabled` | `true`" "Todoing default"
   require_text "$file" "| `components.openspec.enabled` | `true`" "OpenSpec default"
-  require_text "$file" "ordinary project changes" "integrated workflow precondition"
   require_text "$file" "openspec.change" "external task reference"
   require_text "$file" "FR" "OpenSpec task decomposition"
   require_text "$file" "backlog → ready" "user approval transition"
@@ -79,27 +76,21 @@ for file in "$RU" "$EN"; do
   require_text "$file" "task.commit.finalize" "final commit marker"
   require_text "$file" "openspec archive <change-id> --yes" "successful archive"
   require_text "$file" "openspec archive <change-id> --yes --skip-specs" "cancellation archive"
-  require_text "$file" "independent" "independent Reviewer"
-  require_text "$file" "procedural" "honest access boundary"
   forbid_text "$file" "Todoing-only mode" "obsolete standalone mode"
   forbid_text "$file" "Режим Todoing без OpenSpec" "obsolete Russian standalone mode"
   forbid_text "$file" "one global task per project at a time" "unapproved fixed concurrency"
   forbid_text "$file" "одну активную глобальную задачу" "unapproved fixed concurrency"
 done
+require_text "$RU" "Обычные изменения проекта требуют одновременно включённых Todoing и" "Russian integrated precondition"
+require_text "$EN" "Ordinary project changes require both Todoing and OpenSpec" "English integrated precondition"
+require_text "$RU" "Независимый Reviewer обязателен" "Russian mandatory Reviewer"
+require_text "$EN" "An independent Reviewer is mandatory" "English mandatory Reviewer"
+require_text "$RU" "процедурным, а не технической защитой" "Russian honest access boundary"
+require_text "$EN" "procedural, not technical enforcement" "English honest access boundary"
+require_text "$RU" "дополнительный автоматизированный Review/verify-гейт" "Russian optional review gate semantics"
+require_text "$EN" "additional automated Review/verify gate" "English optional review gate semantics"
 
-require_text "$RU" "Независимый Reviewer обязателен" "mandatory independent Reviewer"
-require_text "$EN" "An independent Reviewer is mandatory" "mandatory independent Reviewer"
-require_text "$RU" "дополнительный автоматизированный Review/verify-гейт" "optional review gate semantics"
-require_text "$EN" "additional automated Review/verify gate" "optional review gate semantics"
-
-# Preserve the exact lifecycle ordering.
-require_order "$TODOING_AGENT" "runtime successful completion" \
-  "Review" "verified" "openspec archive <change-id> --yes" \
-  "merge the Git branch" "task.commit.finalize" "task.status.set" "task.lock.release"
-require_order "$TODOING_AGENT" "runtime cancellation" \
-  "task.cancel" "openspec archive <change-id> --yes --skip-specs" "release the lock"
-
-# Preserve the API contract, statuses, and lock timing in both runbooks.
+# Preserve API operations, statuses, and lock timing in both runbooks.
 for file in "$RU" "$EN"; do
   for op in store.init store.info store.verify task.create task.external-ref.add \
     task.version.approve task.lock.acquire task.lock.heartbeat task.lock.release \
@@ -116,12 +107,32 @@ for file in "$RU" "$EN"; do
   require_text "$file" "stale_lock" "stale lock handling"
 done
 
-require_text "$RU" "только Todoing SQLite" "snapshot restore boundary"
-require_text "$EN" "only Todoing SQLite" "snapshot restore boundary"
-require_text "$RU" "expected_sha256" "snapshot checksum binding"
-require_text "$EN" "expected_sha256" "snapshot checksum binding"
-require_text "$RU" "safety snapshot" "pre-restore safety snapshot"
-require_text "$EN" "safety snapshot" "pre-restore safety snapshot"
+require_text "$RU" "только Todoing SQLite" "Russian snapshot restore boundary"
+require_text "$EN" "only Todoing SQLite" "English snapshot restore boundary"
+require_text "$RU" "expected_sha256" "Russian snapshot checksum binding"
+require_text "$EN" "expected_sha256" "English snapshot checksum binding"
+require_text "$RU" "safety snapshot" "Russian pre-restore safety snapshot"
+require_text "$EN" "safety snapshot" "English pre-restore safety snapshot"
+
+RU_COMPLETION=$(mktemp)
+EN_COMPLETION=$(mktemp)
+RU_CANCELLATION=$(mktemp)
+EN_CANCELLATION=$(mktemp)
+trap 'rm -f "$RU_COMPLETION" "$EN_COMPLETION" "$RU_CANCELLATION" "$EN_CANCELLATION"' EXIT
+sed -n '/^### 6\.5\./,/^### 6\.6\./p' "$RU" > "$RU_COMPLETION"
+sed -n '/^### 6\.5\./,/^### 6\.6\./p' "$EN" > "$EN_COMPLETION"
+sed -n '/Любой агент может рекомендовать отмену/,$p' "$RU_COMPLETION" > "$RU_CANCELLATION"
+sed -n '/Any agent may recommend cancellation/,$p' "$EN_COMPLETION" > "$EN_CANCELLATION"
+require_order "$RU_COMPLETION" "Russian completion sequence" \
+  "Review approved" "Acceptance checks" "openspec archive <change-id> --yes" \
+  "Git merge" "task.commit.finalize" "task.status.set" "task.lock.release"
+require_order "$EN_COMPLETION" "English completion sequence" \
+  "Review approved" "Acceptance checks" "openspec archive <change-id> --yes" \
+  "Git merge" "task.commit.finalize" "task.status.set" "task.lock.release"
+require_order "$RU_CANCELLATION" "Russian cancellation sequence" \
+  "task.cancel" "openspec archive <change-id> --yes --skip-specs" "task.lock.release"
+require_order "$EN_CANCELLATION" "English cancellation sequence" \
+  "task.cancel" "openspec archive <change-id> --yes --skip-specs" "task.lock.release"
 
 if (( FAIL )); then exit 1; fi
 python3 "$ROOT/scripts/test-todoing-config.py"
