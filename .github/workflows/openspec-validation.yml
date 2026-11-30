@@ -65,6 +65,16 @@ jobs:
         run: bash scripts/test-todoing-runbook.sh
         shell: bash
 
+      - name: Check Manifest hook configuration and runtime regressions
+        run: |
+          set -euo pipefail
+          bash skills/manifest-init/tests/test-hook-validate.sh
+          bash skills/manifest-init/tests/test-hook-migrate.sh
+          bash skills/manifest-init/tests/test-hook-sync.sh
+          bash skills/manifest-init/tests/test-hook-protocol.sh
+          bash skills/manifest-init/tests/test-hook-dispatch.sh
+        shell: bash
+
       - name: Validate current integrated workflow change
         run: openspec validate align-manifest-init-integrated-workflow --type change
         shell: bash
@@ -104,8 +114,8 @@ jobs:
         run: |
           $workspace = $env:GITHUB_WORKSPACE
           $drive = $workspace.Substring(0, 1).ToLowerInvariant()
-          $relative = $workspace.Substring(3).Replace('\', '/')
+          $relative = $workspace.Substring(3).Replace('\\', '/')
           $linuxWorkspace = "/mnt/$drive/$relative"
-          $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh"
+          $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh && bash skills/manifest-init/tests/test-hook-validate.sh && bash skills/manifest-init/tests/test-hook-migrate.sh && bash skills/manifest-init/tests/test-hook-sync.sh && bash skills/manifest-init/tests/test-hook-protocol.sh && bash skills/manifest-init/tests/test-hook-dispatch.sh"
           wsl.exe --distribution ManifestUbuntu --user root --exec bash -lc $command
           if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu regression tests failed: $LASTEXITCODE" }
