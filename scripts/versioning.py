@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
-CHECKPOINT_RE = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9]*)-dev\.([1-9][0-9]*)$")
+CHECKPOINT_RE = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-dev\.([1-9][0-9]*)$")
 
 
 class VersioningError(RuntimeError):
