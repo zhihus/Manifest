@@ -13,6 +13,9 @@ on:
       - "scripts/test-versioning.py"
       - "skills/manifest-init/templates/versioning.template.md"
       - "skills/manifest-init/templates/code-releases.template.md"
+      - "docs/templates/versioning.template.md"
+      - "docs/templates/code-releases.template.md"
+      - "docs/templates/code-releases.template.compressed.md"
       - ".github/workflows/versioning.yml"
   pull_request:
     branches: [develop]
@@ -24,6 +27,9 @@ on:
       - "scripts/test-versioning.py"
       - "skills/manifest-init/templates/versioning.template.md"
       - "skills/manifest-init/templates/code-releases.template.md"
+      - "docs/templates/versioning.template.md"
+      - "docs/templates/code-releases.template.md"
+      - "docs/templates/code-releases.template.compressed.md"
       - ".github/workflows/versioning.yml"
 
 permissions:
