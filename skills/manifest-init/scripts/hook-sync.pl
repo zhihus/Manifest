@@ -1,9 +1,10 @@
 #!/usr/bin/env perl
 # hook-sync.pl — safe ZCode workspace-hook synchronizer.
 #
-# Reads the `hooks:` section of .manifest/manifest.yaml, validates the
-# dependency graph, and synchronizes the effective hook set into the
-# Manifest-owned entries of .zcode/config.json.
+# Strictly validates the `hooks:` section via hook-validate.pl (the single
+# source of truth for parsing, field validation without coercion, dependency
+# validation, and effective-state resolution), then synchronizes the effective
+# hook set into the Manifest-owned entries of .zcode/config.json.
 #
 # Usage:  hook-sync.pl [manifest.yaml] [config.json]
 #         defaults: .manifest/manifest.yaml  .zcode/config.json
@@ -17,12 +18,16 @@
 # command is the fixed dispatcher AND whose args carry the stable hook ID.
 # No custom JSON properties are added. Both identity parts must match before
 # an entry is updated or deleted. Foreign entries and unrelated top-level
-# properties are preserved.
+# properties are preserved, in their original order.
 #
 # Schema (native ZCode workspace hooks): hooks.events is an object keyed by
 # event name; each value is an array of matcher groups; each matcher group is
 # { matcher?, hooks: [...] }. Each process runner uses the supported fields
 # type/command/args/enabled and, when configured, timeoutMs and onError.
+#
+# Catalog: every effective hook ID must be present in the approved handler
+# catalog (hook-catalog.json, plus any MANIFEST_HOOK_CATALOG extension for
+# test/development). Unknown IDs abort before any write.
 #
 # Safety: the graph is validated before any write; the result is serialized to
 # a temp file in the target directory, validated as JSON, and replaced with a
@@ -50,6 +55,13 @@ my %SUPPORTED_EVENT = map { $_ => 1 } @SUPPORTED_EVENTS;
 my $manifest_path = $ARGV[0] || '.manifest/manifest.yaml';
 my $config_path   = $ARGV[1] || '.zcode/config.json';
 
+# Locate the validator and the shared hook catalog (siblings of this script).
+my $SCRIPT_DIR = __FILE__;
+$SCRIPT_DIR =~ s{[^/]+$}{};
+$SCRIPT_DIR =~ s{\\$}{};
+my $VALIDATOR    = "$SCRIPT_DIR/hook-validate.pl";
+my $CATALOG_PATH = "$SCRIPT_DIR/hook-catalog.json";
+
 sub emit {
     my ($data) = @_;
     print JSON::PP->new->canonical(1)->utf8(0)->encode($data), "\n";
@@ -62,391 +74,80 @@ sub abort {
 }
 
 # ---------------------------------------------------------------------------
-# Read and parse the `hooks:` section (line-based). Captures enabled, event,
-# matcher, on_error, timeout_ms, and depends_on for every hook.
+# Strict validation gate: run hook-validate.pl and consume its JSON output.
+# The validator performs all parsing and validation (explicit booleans, valid
+# identifiers, supported events, valid non-empty matchers, dependency DAG,
+# effective state). No coercion occurs anywhere in this path.
 # ---------------------------------------------------------------------------
-my $text;
+unless (-f $VALIDATOR) {
+    abort(['IO_ERROR: validator not found: ' . $VALIDATOR]);
+}
+my $val_out = `$^X "$VALIDATOR" "$manifest_path" 2>&1`;
+my $val_rc  = $? >> 8;
+my $val = eval { JSON::PP->new->utf8(0)->decode($val_out) };
+abort(['VALIDATOR_FAILED: validator produced no JSON output (rc=' . $val_rc . ')'])
+    unless defined $val && ref($val) eq 'HASH';
+abort([map { 'VALIDATION: ' . $_ } @{$val->{errors} || []}])
+    unless $val->{valid};
+
+my @effective_list = @{$val->{effective} || []};
+my %hook_struct    = %{$val->{hooks} || {}};
+
+# ---------------------------------------------------------------------------
+# Catalog gate: every effective hook ID must be present in the approved handler
+# catalog. The production catalog is hook-catalog.json; MANIFEST_HOOK_CATALOG
+# (test/development only) merges an extension catalog so tests can register
+# fixture handlers. Unknown IDs abort before any write.
+# ---------------------------------------------------------------------------
+my %catalog;
 {
-    if (!-f $manifest_path) {
-        abort(['IO_ERROR: file not found: ' . $manifest_path]);
+    unless (-f $CATALOG_PATH) {
+        abort(['CATALOG_MISSING: hook catalog not found: ' . $CATALOG_PATH]);
     }
-    open(my $fh, '<', $manifest_path) or abort(['IO_ERROR: cannot read ' . $manifest_path . ": $!"]);
+    open(my $cf, '<', $CATALOG_PATH)
+        or abort(['CATALOG_MISSING: cannot read hook catalog: ' . $!]);
     local $/;
-    $text = <$fh>;
-    close $fh;
+    my $t = <$cf>;
+    close $cf;
+    my $base = eval { JSON::PP->new->utf8(0)->decode($t) };
+    abort(['CATALOG_MALFORMED: hook catalog is not a valid JSON object'])
+        unless defined $base && ref($base) eq 'HASH';
+    $catalog{$_} = 1 for keys %$base;
 }
-
-my %groups;      # group => { enabled => 0|1, hooks => { hook => {...} } }
-my @parse_errors;
-my $in_hooks = 0;
-my $cur_group;
-my $cur_hook;
-my $in_dep_block = 0;
-
-sub parse_bool {
-    my ($v) = @_;
-    return 1 if defined $v && lc($v) eq 'true';
-    return 0 if defined $v && lc($v) eq 'false';
-    return undef;
+if (defined $ENV{MANIFEST_HOOK_CATALOG} && length $ENV{MANIFEST_HOOK_CATALOG}) {
+    if (open(my $cf, '<', $ENV{MANIFEST_HOOK_CATALOG})) {
+        local $/;
+        my $t = <$cf>;
+        close $cf;
+        my $extra = eval { JSON::PP->new->utf8(0)->decode($t) };
+        if (ref($extra) eq 'HASH') {
+            $catalog{$_} = 1 for keys %$extra;
+        }
+    }
 }
-
-# Strip a single pair of surrounding matching quotes from a scalar value.
-sub unquote {
-    my ($v) = @_;
-    return $v unless defined $v;
-    return $1 if $v =~ /^"(.*)"$/s;
-    return $1 if $v =~ /^'(.*)'$/s;
-    return $v;
-}
-
-sub parse_dep_list {
-    my ($val) = @_;
-    if (defined $val && $val =~ /^\[(.*)\]$/) {
-        my $inner = $1;
-        return [] if $inner =~ /^\s*$/;
-        my @items;
-        for my $part (split /,/, $inner) {
-            $part =~ s/^\s+|\s+$//g;
-            push @items, $part if length $part;
-        }
-        return \@items;
+for my $q (@effective_list) {
+    unless (exists $catalog{$q}) {
+        abort(['UNKNOWN_HANDLER: hook ID ' . $q . ' is not in the approved hook catalog']);
     }
-    return undef; # empty value -> block list follows
-}
-
-for my $raw (split /\n/, $text) {
-    my $line = $raw;
-    $line =~ s/\r$//;
-    next if $line =~ /^\s*$/;
-    next if $line =~ /^\s*#/;
-
-    my ($ws, $rest) = ($line =~ /^(\s*)(.*)$/);
-    $ws =~ s/\t/    /g;
-    my $ind = length $ws;
-    my $level = int($ind / 2);
-
-    if ($rest =~ /^-\s*(.*)$/) {
-        if ($in_dep_block && $level == 6 && defined $cur_group && defined $cur_hook) {
-            my $item = $1;
-            $item =~ s/\s+#.*$//;
-            $item =~ s/^\s+|\s+$//g;
-            push @{$groups{$cur_group}{hooks}{$cur_hook}{depends_on}}, $item if length $item;
-        }
-        next;
-    }
-
-    my ($key, $val);
-    if ($rest =~ /^([^:\s][^:]*?)\s*:\s*(.*)$/) {
-        $key = $1;
-        $val = $2;
-        $val =~ s/\s+#.*$//;
-        $val =~ s/^\s+|\s+$//g;
-    } else {
-        push @parse_errors, "PARSE_ERROR: unrecognized line: $rest";
-        next;
-    }
-
-    if (!$in_hooks) {
-        if ($level == 0 && $key eq 'hooks') {
-            $in_hooks = 1;
-        }
-        next;
-    }
-
-    if ($level == 0) {
-        $in_hooks = 0;
-        next;
-    }
-
-    if ($level == 1) {
-        if ($key ne 'groups') {
-            push @parse_errors, "PARSE_ERROR: expected 'groups:' under hooks:, got '$key'";
-        }
-        next;
-    }
-
-    if ($level == 2) {
-        $cur_group = $key;
-        $cur_hook = undef;
-        $in_dep_block = 0;
-        $groups{$cur_group} = { enabled => 0, hooks => {} };
-        next;
-    }
-
-    if ($level == 3) {
-        if (!defined $cur_group) {
-            push @parse_errors, "PARSE_ERROR: group field '$key' outside any group";
-            next;
-        }
-        if ($key eq 'enabled') {
-            my $b = parse_bool($val);
-            $groups{$cur_group}{enabled} = defined $b ? $b : 0;
-        } elsif ($key eq 'hooks') {
-            # entering the group's hooks; nothing to store
-        } else {
-            push @parse_errors, "PARSE_ERROR: unknown group field '$key' in group '$cur_group'";
-        }
-        next;
-    }
-
-    if ($level == 4) {
-        if (!defined $cur_group) {
-            push @parse_errors, "PARSE_ERROR: hook '$key' outside any group";
-            next;
-        }
-        $cur_hook = $key;
-        $in_dep_block = 0;
-        $groups{$cur_group}{hooks}{$cur_hook} = {
-            enabled => 0,
-            event => undef,
-            matcher => undef,
-            on_error => undef,
-            timeout_ms => undef,
-            depends_on => [],
-        };
-        next;
-    }
-
-    if ($level == 5) {
-        if (!defined $cur_group || !defined $cur_hook) {
-            push @parse_errors, "PARSE_ERROR: hook field '$key' outside any hook";
-            next;
-        }
-        my $hook = $groups{$cur_group}{hooks}{$cur_hook};
-        if ($key eq 'enabled') {
-            my $b = parse_bool($val);
-            $hook->{enabled} = defined $b ? $b : 0;
-        } elsif ($key eq 'event') {
-            my $e = unquote($val);
-            $hook->{event} = (defined $e && length $e) ? $e : undef;
-        } elsif ($key eq 'matcher') {
-            my $m = unquote($val);
-            $hook->{matcher} = (defined $m && length $m) ? $m : undef;
-        } elsif ($key eq 'on_error') {
-            my $o = unquote($val);
-            $hook->{on_error} = (defined $o && length $o) ? $o : undef;
-        } elsif ($key eq 'timeout_ms') {
-            $hook->{timeout_ms} = $val;
-        } elsif ($key eq 'depends_on') {
-            my $list = parse_dep_list($val);
-            if (defined $list) {
-                $hook->{depends_on} = $list;
-                $in_dep_block = 0;
-            } else {
-                $hook->{depends_on} = [];
-                $in_dep_block = 1;
-            }
-        } else {
-            push @parse_errors, "PARSE_ERROR: unknown hook field '$key' in hook '$cur_group/$cur_hook'";
-        }
-        next;
-    }
-
-    push @parse_errors, "PARSE_ERROR: unexpected line at indent $ind: $rest";
-}
-
-if (@parse_errors) {
-    abort(\@parse_errors);
 }
 
 # ---------------------------------------------------------------------------
-# Build the graph and validate (duplicates, unknown deps, missing groups,
-# cycles, unsupported events, invalid matchers, invalid on_error, invalid
-# timeout_ms).
-# ---------------------------------------------------------------------------
-my @all_hooks;
-my %by_bare;
-my %by_qualified;
-my %deps;
-my %group_of;
-my %hook_enabled;
-my %group_enabled;
-my @errors;
-
-for my $g (sort keys %groups) {
-    $group_enabled{$g} = $groups{$g}{enabled} ? 1 : 0;
-    for my $h (sort keys %{$groups{$g}{hooks}}) {
-        my $q = "$g/$h";
-        push @all_hooks, $q;
-        $by_bare{$h} = $q if !exists $by_bare{$h};
-        $by_qualified{$q} = 1;
-        $deps{$q} = $groups{$g}{hooks}{$h}{depends_on};
-        $group_of{$q} = $g;
-        $hook_enabled{$q} = $groups{$g}{hooks}{$h}{enabled} ? 1 : 0;
-    }
-}
-
-{
-    my %seen;
-    for my $g (sort keys %groups) {
-        for my $h (sort keys %{$groups{$g}{hooks}}) {
-            if (exists $seen{$h}) {
-                push @errors, "DUPLICATE_ID: hook id '$h' is defined in more than one group";
-            } else {
-                $seen{$h} = 1;
-            }
-        }
-    }
-}
-
-my %resolved_deps;
-for my $q (sort keys %deps) {
-    my @resolved;
-    for my $d (@{$deps{$q}}) {
-        if ($d =~ m{^([^/]+)/(.+)$}) {
-            my ($dg, $dh) = ($1, $2);
-            if (!exists $groups{$dg}) {
-                push @errors, "MISSING_GROUP: hook '$q' depends on group '$dg' which is not defined";
-                next;
-            }
-            my $target = "$dg/$dh";
-            if (!exists $by_qualified{$target}) {
-                push @errors, "UNKNOWN_DEPENDENCY: hook '$q' depends on unknown hook '$d'";
-                next;
-            }
-            push @resolved, $target;
-        } else {
-            if (!exists $by_bare{$d}) {
-                push @errors, "UNKNOWN_DEPENDENCY: hook '$q' depends on unknown hook '$d'";
-                next;
-            }
-            push @resolved, $by_bare{$d};
-        }
-    }
-    $resolved_deps{$q} = \@resolved;
-}
-
-# Field validation: events, matchers, on_error, timeout_ms.
-for my $q (sort keys %by_qualified) {
-    my ($g, $h) = split m{/}, $q, 2;
-    my $hook = $groups{$g}{hooks}{$h};
-
-    # event: required, must be a supported event.
-    if (!defined $hook->{event} || !length $hook->{event}) {
-        push @errors, "MISSING_EVENT: hook '$q' has no event field";
-    } elsif (!exists $SUPPORTED_EVENT{$hook->{event}}) {
-        push @errors, "UNSUPPORTED_EVENT: hook '$q' uses unsupported event '$hook->{event}'";
-    }
-
-    # matcher: optional; when supplied must be a valid non-empty value.
-    if (defined $hook->{matcher} && length $hook->{matcher}) {
-        if ($hook->{matcher} =~ /^[A-Za-z0-9_|]+$/) {
-            # name-list matcher: at least one non-empty name.
-            my @names = grep { length } split /\|/, $hook->{matcher};
-            push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' has no names"
-                unless @names;
-        } else {
-            # regex matcher: must compile.
-            my $ok = eval { my $re = qr{$hook->{matcher}}; 1 };
-            push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' is not a valid regular expression"
-                unless $ok;
-        }
-    }
-
-    # on_error: optional; when supplied must be allow or deny.
-    if (defined $hook->{on_error} && length $hook->{on_error}) {
-        if ($hook->{on_error} ne 'allow' && $hook->{on_error} ne 'deny') {
-            push @errors, "UNSUPPORTED_ON_ERROR: hook '$q' on_error must be 'allow' or 'deny', got '$hook->{on_error}'";
-        } elsif ($hook->{on_error} eq 'deny'
-                 && (defined $hook->{event} && $hook->{event} ne 'PreToolUse')) {
-            push @errors, "UNSUPPORTED_ON_ERROR: hook '$q' on_error 'deny' applies only to PreToolUse";
-        }
-    }
-
-    # timeout_ms: optional; when supplied must be a positive integer.
-    if (defined $hook->{timeout_ms} && length $hook->{timeout_ms}) {
-        if ($hook->{timeout_ms} !~ /^\d+$/ || $hook->{timeout_ms} < 1) {
-            push @errors, "INVALID_TIMEOUT: hook '$q' timeout_ms must be a positive integer, got '$hook->{timeout_ms}'";
-        }
-    }
-}
-
-if (@errors) {
-    abort(\@errors);
-}
-
-# Cycle detection (DFS).
-my %state;
-my @stack;
-my $cycle;
-
-sub dfs {
-    my ($q) = @_;
-    $state{$q} = 1;
-    push @stack, $q;
-    for my $d (@{$resolved_deps{$q}}) {
-        if (!exists $state{$d}) {
-            dfs($d);
-        } elsif ($state{$d} == 1) {
-            my $idx;
-            for my $i (0 .. $#stack) {
-                if ($stack[$i] eq $d) { $idx = $i; last; }
-            }
-            my @path = (@stack[$idx .. $#stack], $d);
-            $cycle = join(' -> ', @path);
-            return 1;
-        }
-    }
-    pop @stack;
-    $state{$q} = 2;
-    return 0;
-}
-
-for my $q (sort keys %resolved_deps) {
-    if (!exists $state{$q}) {
-        if (dfs($q)) { last; }
-    }
-}
-
-if ($cycle) {
-    abort(["CYCLE: dependency cycle detected: $cycle"]);
-}
-
-# ---------------------------------------------------------------------------
-# Effective-state resolver:
-# effective(h) = group(h).enabled AND hook(h).enabled
-#                AND all(effective(d) for d in deps(h))
-# ---------------------------------------------------------------------------
-my %effective;
-
-sub is_effective {
-    my ($q) = @_;
-    return 1 if exists $effective{$q} && $effective{$q};
-    return 0 if exists $effective{$q};
-    my $g = $group_of{$q};
-    my $ok = $group_enabled{$g} && $hook_enabled{$q};
-    if ($ok) {
-        for my $d (@{$resolved_deps{$q}}) {
-            if (!is_effective($d)) { $ok = 0; last; }
-        }
-    }
-    $effective{$q} = $ok ? 1 : 0;
-    return $ok ? 1 : 0;
-}
-
-my @effective_list;
-for my $q (sort @all_hooks) {
-    push @effective_list, $q if is_effective($q);
-}
-
-# ---------------------------------------------------------------------------
-# Desired Manifest-owned process runners, keyed by hook ID.
+# Desired Manifest-owned process runners, keyed by hook ID. Built from the
+# validator's effective set and per-hook structures.
 # ---------------------------------------------------------------------------
 my %desired;        # "<group>/<hook>" => runner hashref
 for my $q (@effective_list) {
-    my ($g, $h) = split m{/}, $q, 2;
-    my $hook = $groups{$g}{hooks}{$h};
-
+    my $struct = $hook_struct{$q};
     my $runner = {
-        type => 'process',
+        type    => 'process',
         command => $DISPATCHER,
-        args => [$q],
+        args    => [$q],
         enabled => JSON::PP::true,
     };
-    if (defined $hook->{timeout_ms} && length $hook->{timeout_ms}) {
-        $runner->{timeoutMs} = $hook->{timeout_ms} + 0;
+    if (defined $struct->{timeout_ms} && length $struct->{timeout_ms}) {
+        $runner->{timeoutMs} = $struct->{timeout_ms} + 0;
     }
-    if (defined $hook->{on_error} && $hook->{on_error} eq 'deny') {
+    if (defined $struct->{on_error} && $struct->{on_error} eq 'deny') {
         $runner->{onError} = 'deny';
     }
     $desired{$q} = $runner;
@@ -568,13 +269,10 @@ if ($had_file) {
         abort(['UNSUPPORTED_STRUCTURE: hooks.enabled must be a boolean']);
     }
 } else {
-    # New file: set hooks.enabled: true only when at least one Manifest
-    # group is explicitly enabled; otherwise leave it absent.
-    my $any_group_enabled = 0;
-    for my $g (keys %groups) {
-        $any_group_enabled = 1 if $groups{$g}{enabled};
-    }
-    if ($any_group_enabled) {
+    # New file: set hooks.enabled: true only when at least one effective hook
+    # exists (which implies at least one group is enabled); otherwise leave it
+    # absent.
+    if (@effective_list) {
         $hooks_obj->{enabled} = JSON::PP::true;
         $switch_state = 'true';
     } else {
@@ -585,92 +283,71 @@ if ($had_file) {
 # ---------------------------------------------------------------------------
 # Reconstruct hooks.events (object keyed by event).
 #
-# For each event (union of existing and desired), build a deterministic array
-# of matcher groups. Manifest-owned runner slots are rebuilt from the desired
-# set; foreign runners are preserved in their original matcher groups.
+# For each event (union of existing and desired), build an array of matcher
+# groups. Manifest-owned runner slots are rebuilt from the desired set; foreign
+# runners are preserved in their original matcher groups, in their original
+# order. The order of foreign matcher groups and of hooks within them is never
+# changed; only Manifest-owned slots are (re)built.
 # ---------------------------------------------------------------------------
 my %events;    # event => [ matcher groups ]
 
-# Index existing matcher groups by (event, matcher) so we can preserve
-# foreign runners and locate Manifest-owned slots.
-my %existing_by_em;    # "<event>\x00<matcher|->" => [ matcher groups ]
-for my $event (sort keys %{$hooks_obj->{events} || {}}) {
-    my $groups_arr = $hooks_obj->{events}{$event};
-    for my $mg (@$groups_arr) {
-        my $m = (defined $mg->{matcher} && length $mg->{matcher}) ? $mg->{matcher} : '-';
-        push @{$existing_by_em{"$event\x00$m"}}, $mg;
-    }
-}
-
-# Desired (event, matcher) pairs.
+# Desired (event, matcher) pairs: hook IDs.
 my %desired_by_em;    # "<event>\x00<matcher|->" => [ hook IDs ]
 for my $q (sort keys %desired) {
-    my ($g, $h) = split m{/}, $q, 2;
-    my $hook = $groups{$g}{hooks}{$h};
-    my $event = $hook->{event};
-    my $m = (defined $hook->{matcher} && length $hook->{matcher}) ? $hook->{matcher} : '-';
+    my $struct = $hook_struct{$q};
+    my $event  = $struct->{event};
+    my $m = (defined $struct->{matcher} && length $struct->{matcher}) ? $struct->{matcher} : '-';
     push @{$desired_by_em{"$event\x00$m"}}, $q;
 }
 
-# Union of (event, matcher) keys.
-my %em_keys;
-$em_keys{$_} = 1 for keys %existing_by_em;
-$em_keys{$_} = 1 for keys %desired_by_em;
+# Events to process: union of existing and desired, in a deterministic order.
+my %all_events;
+$all_events{$_} = 1 for keys %{$hooks_obj->{events} || {}};
+$all_events{(split /\x00/, $_, 2)[0]} = 1 for keys %desired_by_em;
 
-for my $em (sort keys %em_keys) {
-    my ($event, $m) = split /\x00/, $em, 2;
+for my $event (sort keys %all_events) {
     my @new_groups;
 
-    # Existing matcher groups for this (event, matcher): preserve foreign
-    # runners, drop Manifest-owned runners (they will be rebuilt).
-    for my $mg (@{$existing_by_em{$em} || []}) {
-        my @kept;
-        for my $runner (@{$mg->{hooks} || []}) {
-            my $is_disp = is_dispatcher_command($runner->{command});
-            my $is_proc = (defined $runner->{type} && $runner->{type} eq 'process');
-            my $hook_id = ($is_disp && $is_proc) ? extract_hook_id($runner->{args}) : undef;
-            if ($is_disp && $is_proc && defined $hook_id) {
-                # Manifest-owned: drop (rebuilt below).
-            } else {
-                push @kept, $runner;
+    # Pass 1: existing matcher groups in their ORIGINAL order. Keep foreign
+    # runners (in order), drop Manifest-owned runners (rebuilt in pass 2).
+    # The relative order of the surviving foreign matcher groups is preserved;
+    # groups that become empty are dropped.
+    my $existing = $hooks_obj->{events}{$event};
+    if (ref($existing) eq 'ARRAY') {
+        for my $mg (@$existing) {
+            my @kept;
+            for my $runner (@{$mg->{hooks} || []}) {
+                my $is_disp = is_dispatcher_command($runner->{command});
+                my $is_proc = (defined $runner->{type} && $runner->{type} eq 'process');
+                my $hook_id = ($is_disp && $is_proc) ? extract_hook_id($runner->{args}) : undef;
+                if ($is_disp && $is_proc && defined $hook_id) {
+                    # Manifest-owned: drop (rebuilt below).
+                } else {
+                    push @kept, $runner;
+                }
             }
-        }
-        if (@kept) {
-            my $new_mg = { hooks => \@kept };
-            $new_mg->{matcher} = $mg->{matcher} if defined $mg->{matcher} && length $mg->{matcher};
-            push @new_groups, $new_mg;
+            if (@kept) {
+                my $new_mg = { hooks => \@kept };
+                $new_mg->{matcher} = $mg->{matcher} if defined $mg->{matcher} && length $mg->{matcher};
+                push @new_groups, $new_mg;
+            }
         }
     }
 
-    # Desired Manifest runners for this (event, matcher): add as a single
-    # matcher group (deterministic order by hook ID).
-    if (exists $desired_by_em{$em}) {
+    # Pass 2: desired Manifest runners for this event, one matcher group per
+    # (event, matcher), appended after the foreign groups. Deterministic order
+    # by hook ID within each group. Appending (rather than interleaving) keeps
+    # the foreign groups' order untouched.
+    for my $em (sort keys %desired_by_em) {
+        my ($d_event, $m) = split /\x00/, $em, 2;
+        next unless $d_event eq $event;
         my @runners = map { $desired{$_} } sort @{$desired_by_em{$em}};
         my $new_mg = { hooks => \@runners };
         $new_mg->{matcher} = $m if $m ne '-';
         push @new_groups, $new_mg;
     }
 
-    # Sort matcher groups deterministically: by matcher (absent first), then
-    # by the first hook ID.
-    @new_groups = sort {
-        my $ma = (defined $a->{matcher} ? $a->{matcher} : '');
-        my $mb = (defined $b->{matcher} ? $b->{matcher} : '');
-        $ma cmp $mb
-            || first_hook_id($a) cmp first_hook_id($b);
-    } @new_groups;
-
     push @{$events{$event}}, @new_groups if @new_groups;
-}
-
-sub first_hook_id {
-    my ($mg) = @_;
-    my $hooks = $mg->{hooks} || [];
-    for my $r (@$hooks) {
-        my $id = extract_hook_id($r->{args});
-        return $id if defined $id;
-    }
-    return '';
 }
 
 $hooks_obj->{events} = \%events;

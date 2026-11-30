@@ -66,6 +66,7 @@ my $text;
 # ---------------------------------------------------------------------------
 my %groups;      # group => { enabled => 0|1, hooks => { hook => {...} } }
 my %hook_ids;    # bare hook id => 1  (across all groups)
+my %seen_groups; # group id => 1  (duplicate-group detection)
 my @parse_errors;
 
 my $in_hooks = 0;
@@ -165,7 +166,13 @@ for my $raw (split /\n/, $text) {
     }
 
     if ($level == 2) {
-        # New group id.
+        # New group id. A group id declared more than once is an error: the
+        # later declaration would silently overwrite the earlier one.
+        if (exists $seen_groups{$key}) {
+            push @parse_errors, "DUPLICATE_GROUP: group '$key' is declared more than once";
+        } else {
+            $seen_groups{$key} = 1;
+        }
         $cur_group = $key;
         $cur_hook = undef;
         $in_dep_block = 0;
@@ -204,6 +211,7 @@ for my $raw (split /\n/, $text) {
             enabled_raw => undef,
             event => undef,
             matcher => undef,
+            matcher_present => 0,
             on_error => undef,
             timeout_ms => undef,
             depends_on => [],
@@ -228,6 +236,7 @@ for my $raw (split /\n/, $text) {
         } elsif ($key eq 'matcher') {
             my $m = unquote($val);
             $hook->{matcher} = (defined $m && length $m) ? $m : undef;
+            $hook->{matcher_present} = 1;
         } elsif ($key eq 'on_error') {
             my $o = unquote($val);
             $hook->{on_error} = (defined $o && length $o) ? $o : undef;
@@ -343,8 +352,12 @@ sub is_explicit_bool {
     return ($l eq 'true' || $l eq 'false') ? 1 : 0;
 }
 
-# Group switches: explicit boolean required.
+# Group switches: explicit boolean required; group id must be a valid
+# identifier ([A-Za-z0-9_]+).
 for my $g (sort keys %groups) {
+    unless ($g =~ /^[A-Za-z0-9_]+$/) {
+        push @errors, "INVALID_ID: group id '$g' is not a valid identifier";
+    }
     unless (is_explicit_bool($groups{$g}{enabled_raw})) {
         push @errors, "INVALID_BOOLEAN: group '$g' 'enabled' must be an explicit true/false boolean";
     }
@@ -355,6 +368,11 @@ for my $g (sort keys %groups) {
     for my $h (sort keys %{$groups{$g}{hooks}}) {
         my $q = "$g/$h";
         my $hook = $groups{$g}{hooks}{$h};
+
+        # hook id must be a valid identifier ([A-Za-z0-9_]+).
+        unless ($h =~ /^[A-Za-z0-9_]+$/) {
+            push @errors, "INVALID_ID: hook id '$h' is not a valid identifier";
+        }
 
         # enabled: explicit boolean required.
         unless (is_explicit_bool($hook->{enabled_raw})) {
@@ -368,9 +386,13 @@ for my $g (sort keys %groups) {
             push @errors, "UNSUPPORTED_EVENT: hook '$q' uses unsupported event '$hook->{event}'";
         }
 
-        # matcher: optional; when supplied must be valid and non-empty.
-        if (defined $hook->{matcher} && length $hook->{matcher}) {
-            if ($hook->{matcher} =~ /^[A-Za-z0-9_|]+$/) {
+        # matcher: optional; when the key is present it must be a valid,
+        # non-empty value. An empty matcher value is an error (it would
+        # silently match everything); an absent matcher key is fine.
+        if ($hook->{matcher_present}) {
+            if (!defined $hook->{matcher} || !length $hook->{matcher}) {
+                push @errors, "INVALID_MATCHER: hook '$q' has an empty matcher value";
+            } elsif ($hook->{matcher} =~ /^[A-Za-z0-9_|]+$/) {
                 my @names = grep { length } split /\|/, $hook->{matcher};
                 push @errors, "INVALID_MATCHER: hook '$q' matcher '$hook->{matcher}' has no names"
                     unless @names;
@@ -469,9 +491,18 @@ sub is_effective {
 
 my @effective_list;
 my @ineffective_list;
+my %hooks_out;    # "<group>/<hook>" => { event, matcher, on_error, timeout_ms }
 for my $q (sort @all_hooks) {
     if (is_effective($q)) {
         push @effective_list, $q;
+        my ($g, $h) = split m{/}, $q, 2;
+        my $hook = $groups{$g}{hooks}{$h};
+        $hooks_out{$q} = {
+            event      => $hook->{event},
+            matcher    => $hook->{matcher},
+            on_error   => $hook->{on_error},
+            timeout_ms => $hook->{timeout_ms},
+        };
     } else {
         push @ineffective_list, $q;
     }
@@ -481,5 +512,6 @@ emit({
     valid => JSON::PP::true,
     effective => \@effective_list,
     ineffective => \@ineffective_list,
+    hooks => \%hooks_out,
 });
 exit 0;
