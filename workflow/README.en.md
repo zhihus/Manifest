@@ -11,8 +11,7 @@ Process for working with LLM agents on the OpenSpec pipeline; task
 rules live in `openspec-rules.md`.
 
 Sequential execution is a Manifest rule: agents run one at a time,
-no parallel dispatch (analysis, implementation, verification alike);
-one global task per project at a time.
+no parallel dispatch (analysis, implementation, verification alike). The number of concurrently executing global tasks and account identity are governed by a separately approved policy; this runbook does not define them.
 
 ## 0. Workflow Configuration and Switches
 
@@ -29,7 +28,7 @@ For `format_version: 1`, the following independent switches apply:
 | Key | Default | Behavior |
 |---|---:|---|
 | `components.todoing.enabled` | `true` | Use Todoing API, tasks, history, and locks |
-| `components.openspec.enabled` | `false` | Use OpenSpec changes and permanent specifications |
+| `components.openspec.enabled` | `true` | Use OpenSpec changes and permanent specifications |
 | `checks.workflow_preflight.enabled` | `false` | Run workflow Preflight |
 | `checks.git_hooks.enabled` | `false` | Install/run Manifest Git hooks |
 | `checks.git_checks.enabled` | `false` | Run additional Manifest Git checks |
@@ -43,12 +42,14 @@ When it is `false`, the stage, command, hook, or subagent is not launched;
 the stage is recorded as `SKIPPED`, not `PASSED`. One switch never changes
 the value of another.
 
-If Todoing is enabled while OpenSpec is disabled, tasks are managed in Todoing
-without a required OpenSpec reference. If OpenSpec is enabled while Todoing is
-disabled, changes are managed in OpenSpec without Todoing calls. When both
-components are enabled, one Todoing task corresponds to one OpenSpec change:
-the Todoing task title MUST exactly equal the change directory ID, and the
-`openspec.change` reference is mandatory.
+Ordinary project changes require both Todoing and OpenSpec to be enabled.
+If either component is disabled, missing, or incompatible, the Orchestrator
+stops before modifying project files and reports the reason. A Todoing-only
+or OpenSpec-only fallback is not permitted. When both components are enabled,
+one global Todoing task maps to exactly one OpenSpec change: the Todoing task
+title MUST exactly equal the change directory ID, and a project-scoped
+`openspec.change` reference is mandatory. FR items in `tasks.md` remain
+internal OpenSpec decomposition and do not create separate Todoing tasks.
 
 The `workflow_preflight` switch controls only the workflow Preflight stage.
 The mandatory safety checks performed by `manifest-init.sh` (Git work tree,
@@ -69,15 +70,15 @@ gates the transition to the next step. This preserves the core invariant:
 | Step | Artifact | Agent | Input → Output |
 |---|---|---|---|
 | — | pipeline state | Orchestrator (always GLM-5.3 Flash) | runs steps, gates transitions |
-| 0 | task in Todoing (when enabled) | Analyst | Backlog → approved task, "To Do" |
-| 1 | proposal.md (when OpenSpec is enabled) | Analyst | user's words → "why / what" |
-| 2 | spec.md (when OpenSpec is enabled) | Analyst | proposal → scenarios, edge cases, PBT |
-| 3 | design.md (when OpenSpec is enabled) | Architect | proposal + spec → solution (optional) |
-| 4 | tasks.md (when OpenSpec is enabled) | Planner | spec + design → atomic task checklist |
+| 0 | linked Todoing task + OpenSpec change | Analyst | Backlog → prepared task and specification |
+| 1 | proposal.md (required) | Analyst | user's words → "why / what" |
+| 2 | spec.md (required) | Analyst | proposal → scenarios, edge cases, PBT |
+| 3 | design.md (when needed) | Architect | proposal + spec → solution (optional) |
+| 4 | tasks.md (required) | Planner | spec + design → atomic task checklist |
 | 5.1 | tests (when checks.tests.enabled) | Tester | spec properties → tests before code |
 | 5.2 | code or document | Implementer / Documenter | tasks + spec → implementation |
-| 6 | verify.md (when checks.review_gate.enabled) | Reviewer | artifacts + spec → ✅/❌ report |
-| 7 | archive (when OpenSpec is enabled) | Orchestrator | verify all ✅ → specs updated |
+| 6 | independent Review | Reviewer (mandatory) | artifacts + spec → `approved` / `changes_requested` |
+| 7 | OpenSpec change archive | Orchestrator | all required checks pass → specs updated |
 
 Each role runs in its own agent session (subagent run); the same model
 may serve different roles, model-per-role assignment is not fixed. The
@@ -164,7 +165,7 @@ Fail → back to step 5.
 
 ### 2.6. Verify (Reviewer)
 
-Run this stage only when `checks.review_gate.enabled: true`; otherwise skip the separate Review/verify gate and Reviewer with status `SKIPPED`.
+An independent Reviewer is mandatory for every task regardless of `checks.review_gate.enabled`. This switch controls only an additional automated Review/verify gate; disabling it does not skip the Todoing Review or the `review → verified` transition.
 
 A conformance check against the spec, not a style review. For each
 scenario and property: covered by a test and passing on the
@@ -180,7 +181,7 @@ route back and re-run the affected step.
 
 ### 2.7. Archive (Orchestrator / automation)
 
-Run this stage only when `components.openspec.enabled: true`; otherwise do not run OpenSpec archive.
+Every ordinary project task has a required OpenSpec change; archiving it is a mandatory step in successful completion of the linked Todoing task.
 
 Triggered only after verify is all ✅. The delta-spec from
 `changes/<name>/specs/` merges into the permanent `openspec/specs/`,
@@ -329,55 +330,35 @@ One OpenSpec change maps to one Todoing task. When both Todoing and OpenSpec are
 - Manage dependencies with `task.dependency.add`, `task.dependency.remove`, and `task.dependency.list`. Before dispatch, verify that every prerequisite task has outcome `completed`. If a dependency is locked or its state cannot be verified, do not start work. Todoing stores dependency edges and prevents cycles; Manifest decides readiness.
 - `actor_id` is attribution, not authentication. The Orchestrator sends every request; for a Review, set the envelope actor ID to the stable identity of the Reviewer role/session.
 
-### 6.2.1. Todoing-only mode (OpenSpec disabled)
+### 6.2.1. Backlog preparation and execution approval
 
-Use this mode when `components.todoing.enabled: true` and
-`components.openspec.enabled: false`. Todoing manages standalone project
-tasks; OpenSpec is not a required dependency.
+The Analyst works with the user. Creating a task is part of collaborative
+Backlog preparation; it is not permission to implement.
 
-1. At the start of a work session, list active tasks with `task.list`.
-   Reuse a matching existing task instead of creating a duplicate. If a
-   task's state cannot be verified (for example, it is hidden because
-   another owner holds its lock), stop and resolve the uncertainty; do not
-   assume the task is absent.
-2. Create a task with `task.create` only for an independently meaningful
-   outcome, not for every implementation step. Keep subtasks, technical
-   steps, and intermediate actions inside the parent task description.
-   Check for an existing active task with the same outcome before creating.
-3. New tasks start in `backlog`. Put the concise outcome in `title`, and
-   the goal, boundaries, and acceptance criteria in `body`. Do not add
-   priorities; the current Manifest configuration does not use them. Update
-   an existing task only after `task.get`, using `task.update` for `title` or
-   `body`. A material scope or acceptance-criteria change after approval
-   requires a new explicit user decision and a new baseline via
-   `task.version.approve`.
-4. Only an explicit user instruction to execute the work authorizes
-   `backlog → ready`. A request to discuss, analyze, or prepare a plan is
-   not implementation approval. After approval, call `task.status.set` to
-   `ready`, read the current version with `task.get`, and record it with
-   `task.version.approve`.
-5. Add or remove prerequisite links with `task.dependency.add` and
-   `task.dependency.remove` only for real dependencies between independent
-   tasks. Before starting, inspect them with `task.dependency.list`. Every
-   prerequisite must have outcome `completed`. Do not start when a dependency
-   is incomplete, locked, or cannot be verified.
-6. Then follow §6.3: acquire the lock, transition `ready → in_progress`,
-   and heartbeat before each blocking role-agent run. Only the Main
-   Orchestrator calls the Todoing API.
-7. After each meaningful Git commit, attach it with `task.commit.add`.
-   Before handing the result to the Reviewer, move the task to `review`;
-   use the Review API in §6.4. On approval, move it to `verified`.
-8. Complete the task after acceptance checks: record the final Git SHA with
-   `task.commit.finalize`, move the task to `completed`, and release the
-   lock. Do not run OpenSpec archive or create an `openspec.change`
-   reference in this mode.
-9. Cancel only after the user's decision, using `task.cancel`; do not run
-   OpenSpec archive. After an interruption, reconcile Todoing and Git before
-   retrying any operation.
+1. At the start, call `task.list`, find an existing task with the same outcome,
+   and verify its state. If a possible match is hidden by a lock or cannot be
+   verified, stop; do not create a duplicate.
+2. Create exactly one Todoing task for the independently meaningful outcome
+   in `backlog`. Its title equals the OpenSpec change directory ID; its body
+   contains the goal, boundaries, and acceptance criteria. Do not create
+   separate Todoing tasks for FR items, implementation stages, or temporary checks.
+3. Create one OpenSpec change with the same ID. Prepare `proposal.md`,
+   `spec.md`, optional `design.md`, and `tasks.md` according to
+   `openspec-rules.md`. Every requirement has scenarios; every FR task has
+   a mechanical stop criterion and a `Maps to scenarios:` line.
+4. Link the task and change with `task.external-ref.add`: namespace
+   `openspec.change`, value equal to the change directory ID, relation
+   `implements`, scope `project`.
+5. Refine the task, acceptance criteria, dependencies, and specification with
+   the user. Only the user may approve `backlog → ready`. A request to
+   discuss, analyze, or prepare a plan is not execution approval.
+6. After the user's explicit decision, the Orchestrator calls
+   `task.status.set` → `ready`, reads the current version with
+   `task.get`, and records the baseline with `task.version.approve`.
+7. Before this transition, do not acquire a lock, dispatch implementers, or
+   move the task to `in_progress`.
 
-`task.list` omits tasks locked by another owner. Manifest permits only one
-active global task and one Main Orchestrator per project; parallel
-Orchestrators are not used.
+Execute FR sub-tasks one at a time, in the wave order defined by `tasks.md`.
 
 ### 6.3. Lock custody and execution
 
