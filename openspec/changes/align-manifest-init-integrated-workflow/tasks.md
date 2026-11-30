@@ -35,7 +35,8 @@
   dependency checks, lock custody, Review, completion, cancellation, and
   recovery. Update `todoing-bootstrap.md` to require both components and
   remove the obsolete standalone-mode statement. Align the OpenSpec config
-  template so it does not direct agents to auto-upgrade or rerun init.
+  template so it does not direct agents to auto-upgrade or rerun init. Ensure
+  the runtime reference preserves TEST FIRST for code and doc-only handling.
   Stop: reference and bootstrap describe the same integrated contract and do
   not permit project changes without both components.
   Maps to scenarios: One global task maps to one change; User approval is required; Task lifecycle and independent review; Successful completion; User-approved cancellation

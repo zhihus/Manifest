@@ -102,6 +102,17 @@ After the user approves:
 - Every prerequisite must have outcome `completed`.
 - If a prerequisite is incomplete, locked, or cannot be verified, do not start.
 
+## TEST FIRST
+
+For every code change, the Tester prepares tests from the OpenSpec scenarios and
+properties before the Implementer starts. The Tester works from the spec, not
+from implementation code. The Implementer does not write or modify those tests.
+The `checks.tests.enabled` switch controls only automated test execution; when
+false, test commands are recorded as `SKIPPED`, not `PASSED`. It does not
+disable the Tester or permit implementation to begin without prepared tests.
+For documentation-only changes, mark the task `doc-only` and omit the test-writing
+step; independent Documentation Review remains mandatory.
+
 ## Execution and lock custody
 
 1. Acquire the task lock with `task.lock.acquire`.
