@@ -29,5 +29,17 @@ $secs = 1 if $secs < 1;
 if (($ENV{MANIFEST_SLEEP_CLOSE_STDOUT} || '') eq '1') {
     close STDOUT; # exercise the dispatcher's waitpid deadline, not its read deadline
 }
+if (($ENV{MANIFEST_SLEEP_SPAWN_DESCENDANT} || '') eq '1') {
+    my $marker = $ENV{MANIFEST_SLEEP_DESCENDANT_MARKER};
+    my $pid = fork();
+    die "fork failed: $!\\n" unless defined $pid;
+    if ($pid == 0) {
+        POSIX::sleep(3);
+        if (defined $marker && length $marker) {
+            if (open(my $mf, '>', $marker)) { print {$mf} "survived\\n"; close $mf; }
+        }
+        exit 0;
+    }
+}
 POSIX::sleep($secs);
 exit 0;

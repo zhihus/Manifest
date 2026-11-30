@@ -127,7 +127,25 @@ else
   [[ $elapsed -lt 5 ]] || { echo "FAIL closed-stdout timeout took ${elapsed}s"; fails=$((fails+1)); }
 fi
 
-# --- 9. production mode ignores the test catalog extension ---
+# --- 9. timeout kills handler descendants, not only the direct child ---
+if [[ "${OSTYPE:-}" != msys* && "${OSTYPE:-}" != cygwin* ]]; then
+  marker="$TMP/descendant-survived"
+  rm -f "$marker"
+  export MANIFEST_SLEEP_SPAWN_DESCENDANT=1
+  export MANIFEST_SLEEP_DESCENDANT_MARKER="$marker"
+  export MANIFEST_SLEEP_CLOSE_STDOUT=0
+  if dispatch "g/sleep" 2000 "$EV_EMPTY"; then
+    echo "FAIL descendant timeout should be non-zero"; fails=$((fails+1));
+  else
+    rc=$?
+    [[ $rc -eq 124 ]] || { echo "FAIL descendant timeout rc=$rc (want 124)"; fails=$((fails+1)); }
+  fi
+  sleep 4
+  [[ ! -e "$marker" ]] || { echo "FAIL descendant survived dispatcher timeout"; fails=$((fails+1)); }
+  unset MANIFEST_SLEEP_SPAWN_DESCENDANT MANIFEST_SLEEP_DESCENDANT_MARKER
+fi
+
+# --- 10. production mode ignores the test catalog extension ---
 unset MANIFEST_TEST_MODE
 if printf '%s' "$EV_EMPTY" | perl "$DISPATCH" "g/sleep" 60000 >/dev/null 2>&1; then
   echo "FAIL production dispatcher accepted test-only catalog ID"; fails=$((fails+1));
