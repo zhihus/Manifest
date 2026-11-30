@@ -16,7 +16,7 @@
 
 ## 2. Skill workflow
 
-- [ ] fr-2.1-replace-todoing-only-skill-mode
+- [x] fr-2.1-replace-todoing-only-skill-mode
   Update `skills/manifest-init/SKILL.md` and
   `skills/manifest-init/README.md` to require both components for ordinary
   project changes, remove the frozen-stage branch, and load the integrated
@@ -26,7 +26,7 @@
   identify the integrated workflow as the only ordinary project-change path.
   Maps to scenarios: Required components unavailable; Runtime task request
 
-- [ ] fr-2.2-rewrite-integrated-runtime-reference
+- [x] fr-2.2-rewrite-integrated-runtime-reference
   Replace `skills/manifest-init/references/todoing-agent-workflow.md` with
   the integrated task lifecycle: task discovery and duplicate avoidance,
   task/change ID mapping, external reference, backlog approval, baseline,
@@ -39,7 +39,7 @@
 
 ## 3. Bilingual runbook
 
-- [ ] fr-3.1-align-bilingual-runbooks
+- [x] fr-3.1-align-bilingual-runbooks
   Update `workflow/README.ru.md` and `workflow/README.en.md`: both component
   defaults true; disabled component blocks ordinary project changes; remove
   the Todoing-only workflow branch; preserve lifecycle, API compatibility,
@@ -50,7 +50,7 @@
   Todoing-only fallback or fixed concurrency limit.
   Maps to scenarios: New project defaults; Required components unavailable; One global task maps to one change
 
-- [ ] fr-3.2-update-runbook-regression-tests
+- [x] fr-3.2-update-runbook-regression-tests
   Update `scripts/test-todoing-runbook.sh` to require integrated workflow
   instructions and forbid stale Todoing-only/frozen-stage text. Preserve
   checks for API syntax, compatibility commit, status lifecycle, lock
@@ -61,7 +61,7 @@
 
 ## 4. OpenSpec contract and validation
 
-- [ ] fr-4.1-align-permanent-manifest-init-spec
+- [x] fr-4.1-align-permanent-manifest-init-spec
   Update `openspec/specs/manifest-init/spec.md` to change the new-project
   OpenSpec default to true and define the integrated Todoing/OpenSpec
   workflow. Preserve existing configuration immutability and optional
@@ -69,7 +69,15 @@
   Stop: permanent capability requirements match this change and the installer.
   Maps to scenarios: New project defaults; One global task maps to one change
 
-- [ ] fr-4.2-verify-the-change
+- [x] fr-4.2-align-feature-settings-spec
+  Add a spec delta for `manifest-feature-settings` so the component default
+  and disabled-component behavior match the approved integrated workflow.
+  Stop: the new change has explicit MODIFIED requirements and scenarios for
+  both enabled defaults, independent overrides, disabled-component blocking,
+  and existing-config preservation.
+  Maps to scenarios: New project defaults; Required components unavailable; Existing configuration
+
+- [ ] fr-4.3-verify-the-change
   Run the installer and bilingual runbook regression tests, inspect the full
   diff, and run OpenSpec validation if the CLI is available. Do not claim
   runtime hook enforcement or local Windows/WSL verification unless actually
