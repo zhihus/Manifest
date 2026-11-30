@@ -1,0 +1,61 @@
+name: WSL Ubuntu Validation
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "openspec/**"
+      - "openspec-rules.md"
+      - "workflow/README.*"
+      - "scripts/test-manifest-init.sh"
+      - "scripts/test-todoing-runbook.sh"
+      - "scripts/test-todoing-config.py"
+      - "skills/manifest-init/**"
+      - ".github/workflows/openspec-wsl-validation.yml"
+  pull_request:
+    branches: [develop]
+    paths:
+      - "openspec/**"
+      - "openspec-rules.md"
+      - "workflow/README.*"
+      - "scripts/test-manifest-init.sh"
+      - "scripts/test-todoing-runbook.sh"
+      - "scripts/test-todoing-config.py"
+      - "skills/manifest-init/**"
+      - ".github/workflows/openspec-wsl-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-wsl:
+    name: Validate in WSL2 Ubuntu
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Ubuntu distribution in WSL2
+        shell: pwsh
+        run: |
+          wsl.exe --status
+          wsl.exe --install --web-download -d Ubuntu --no-launch
+          if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu installation failed: $LASTEXITCODE" }
+          $launcher = Get-Command ubuntu.exe -ErrorAction SilentlyContinue
+          if (-not $launcher) { throw "Ubuntu launcher was not found after WSL installation" }
+          & $launcher.Source install --root
+          if ($LASTEXITCODE -ne 0) { throw "Ubuntu first-run initialization failed: $LASTEXITCODE" }
+          wsl.exe --set-default-version 2
+          $distros = wsl.exe --list --quiet
+          if (-not ($distros -match "Ubuntu")) { throw "Ubuntu WSL distribution is not registered" }
+
+      - name: Run Manifest regression tests inside WSL2 Ubuntu
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          $drive = $workspace.Substring(0, 1).ToLowerInvariant()
+          $relative = $workspace.Substring(3).Replace('\\', '/')
+          $linuxWorkspace = "/mnt/$drive/$relative"
+          $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh"
+          wsl.exe --distribution Ubuntu --user root --exec bash -lc $command
+          if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu regression tests failed: $LASTEXITCODE" }
