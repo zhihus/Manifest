@@ -255,6 +255,7 @@ See proposal.md for motivation. The relevant current state:
     protection against an individual regex that has not returned. Limits are
     fixed handler/registration constants, not user-configurable; the policy
     format is unchanged.
+
 ## Risks / Trade-offs
 
 - [Pattern-based detection has false positives and false negatives] → The
