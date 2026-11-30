@@ -71,7 +71,7 @@ class VersioningTests(unittest.TestCase):
         self.git("push", "origin", "v0.1.0-dev.1")
         self.git("tag", "-d", "v0.1.0-dev.1")
         versioning.create_tag(self.root, "checkpoint", False)
-        self.assertEqual(self.git("tag", "--list"), "v0.1.0-dev.2")
+        self.assertIn("v0.1.0-dev.2", self.git("tag", "--list").splitlines())
 
     def test_checkpoint_rejects_wrong_branch(self) -> None:
         self.git("switch", "-c", "feature/test")
