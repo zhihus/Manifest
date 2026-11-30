@@ -96,6 +96,24 @@ hooks:
 
 The example shows the naming and ownership boundaries. The final default hook graph must include only catalogued, implemented handlers and their real dependencies.
 
+## Version 1 to version 2 key mapping
+
+| Version 1 path | Version 2 path |
+|---|---|
+| `components.todoing.enabled` | `integrations.todoing.enabled` |
+| `components.openspec.enabled` | `integrations.openspec.enabled` |
+| `context_files.<id>.enabled` | `context_files.<id>.installation.enabled` |
+| `checks.workflow_preflight.enabled` | `checks.workflow.preflight.enabled` |
+| `checks.git_hooks.enabled` | `checks.git.hook_installation.enabled` |
+| `checks.git_checks.enabled` | `checks.git.validation.enabled` |
+| `checks.openspec_validation.enabled` | `checks.openspec.validation.enabled` |
+| `checks.tests.enabled` | `checks.tests.execution.enabled` |
+| `checks.review_gate.enabled` | `checks.review.automated_gate.enabled` |
+| `hooks.groups...` | Same path; validate against the v2 hook schema |
+| `project.*` | Same path |
+
+`checks.additional_gates.enabled` has no v2 mapping because it does not identify a defined operation. If it is true, migration MUST stop for a user decision. If false, migration may remove it only after listing the removal in the report and obtaining confirmation.
+
 ## Migration
 
 - Add an explicit migration operation from format version 1 to 2.
