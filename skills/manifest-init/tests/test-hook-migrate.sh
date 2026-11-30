@@ -36,11 +36,12 @@ YAML
 run(){ perl "$MIGRATE" "$1/.manifest/manifest.yaml" "$1/.manifest/manifest.yaml.checksum"; }
 
 # ===========================================================================
-# 1. No implicit migration: install.sh must NOT reference hook-migrate.pl.
-#    The migrator is only ever run when explicitly invoked.
+# 1. No implicit migration: install.sh must NOT invoke hook-migrate.pl.
+#    The migrator is only ever run when explicitly invoked. A comment that
+#    merely mentions the migrator is allowed; an actual invocation is not.
 # ===========================================================================
-if grep -q 'hook-migrate' "$INSTALL"; then
-  echo "FAIL install.sh references hook-migrate (implicit migration)"; fails=$((fails+1))
+if grep -v '^[[:space:]]*#' "$INSTALL" | grep -q 'hook-migrate'; then
+  echo "FAIL install.sh invokes hook-migrate (implicit migration)"; fails=$((fails+1));
 fi
 
 # ===========================================================================

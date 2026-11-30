@@ -3,15 +3,20 @@
 # PreToolUse handlers. Verifies the *contract representation* in the
 # generated .zcode/config.json and in the protocol fixtures, without a real
 # ZCode runtime. Contract source: https://zcode.z.ai/en/docs/hooks
+#
+# Schema: hooks.events is an object keyed by event name; each value is an array
+# of matcher groups; each matcher group is { matcher?, hooks: [...] }. A
+# Manifest-owned process runner is identified by command == the dispatcher and
+# args carrying the stable hook ID (no custom JSON properties).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd); SYNC=$ROOT/scripts/hook-sync.pl
 FIX=$ROOT/tests/fixtures/hook-protocol
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; fails=0
 run(){ perl "$SYNC" "$1/.manifest/manifest.yaml" "$1/.zcode/config.json"; }
 
-# jget FILE PATH — print the value at dotted PATH (hash keys / array indices):
-# scalars raw (strings unquoted, booleans as true/false), objects/arrays as
-# canonical JSON. Exits 2 when PATH does not exist.
+# jget FILE PATH — print the value at dotted PATH (hash keys / array
+# indices): scalars raw (strings unquoted, booleans as true/false),
+# objects/arrays as canonical JSON. Exits 2 when PATH does not exist.
 jget(){ perl -MJSON::PP -e '
   my ($file, $path) = @ARGV;
   open(my $fh, "<", $file) or exit 2;
@@ -43,43 +48,33 @@ jcanon(){ perl -MJSON::PP -e '
   print JSON::PP->new->canonical(1)->utf8(0)->encode($d), "\n";
 ' "$1"; }
 
-# jentry FILE HOOKID — print the canonical JSON of the hooks.events entry whose
-# manifestHookId == HOOKID. Exits 2 when not found.
-jentry(){ perl -MJSON::PP -e '
+# jrunner FILE HOOKID — print the canonical JSON of the process runner whose
+# args carry HOOKID (searching the object-valued hooks.events structure).
+# Exits 2 when not found.
+jrunner(){ perl -MJSON::PP -e '
   my ($file, $id) = @ARGV;
   open(my $fh, "<", $file) or exit 2;
   local $/; my $t = <$fh>; close $fh;
   my $d = eval { JSON::PP->new->utf8(0)->decode($t) };
-  exit 2 unless defined $d;
-  my $ev = (ref($d) eq "HASH" && ref($d->{hooks}) eq "HASH" && ref($d->{hooks}{events}) eq "ARRAY") ? $d->{hooks}{events} : [];
-  for my $e (@$ev) {
-    next unless ref($e) eq "HASH";
-    if (defined $e->{manifestHookId} && $e->{manifestHookId} eq $id) {
-      print JSON::PP->new->canonical(1)->utf8(0)->encode($e), "\n";
-      exit 0;
+  exit 2 unless defined $d && ref($d) eq "HASH";
+  my $ev = (ref($d->{hooks}) eq "HASH" && ref($d->{hooks}{events}) eq "HASH") ? $d->{hooks}{events} : {};
+  for my $groups (values %$ev) {
+    next unless ref($groups) eq "ARRAY";
+    for my $g (@$groups) {
+      next unless ref($g) eq "HASH" && ref($g->{hooks}) eq "ARRAY";
+      for my $h (@{$g->{hooks}}) {
+        next unless ref($h) eq "HASH";
+        if (ref($h->{args}) eq "ARRAY" && grep({ $_ eq $id } @{$h->{args}})) {
+          print JSON::PP->new->canonical(1)->utf8(0)->encode($h), "\n";
+          exit 0;
+        }
+      }
     }
   }
   exit 2;
 ' "$1" "$2"; }
 
-# jidx FILE HOOKID — print the array index of the hooks.events entry whose
-# manifestHookId == HOOKID. Exits 2 when not found.
-jidx(){ perl -MJSON::PP -e '
-  my ($file, $id) = @ARGV;
-  open(my $fh, "<", $file) or exit 2;
-  local $/; my $t = <$fh>; close $fh;
-  my $d = eval { JSON::PP->new->utf8(0)->decode($t) };
-  exit 2 unless defined $d;
-  my $ev = (ref($d) eq "HASH" && ref($d->{hooks}) eq "HASH" && ref($d->{hooks}{events}) eq "ARRAY") ? $d->{hooks}{events} : [];
-  for my $i (0 .. $#$ev) {
-    my $e = $ev->[$i];
-    next unless ref($e) eq "HASH";
-    if (defined $e->{manifestHookId} && $e->{manifestHookId} eq $id) { print $i, "\n"; exit 0; }
-  }
-  exit 2;
-' "$1" "$2"; }
-
-# --- 1. blocking PreToolUse entry: generated config matches the fixture ---
+# --- 1. blocking PreToolUse entry: generated runner matches the fixture ---
 mkdir -p "$TMP/blocking/.manifest"
 cat >"$TMP/blocking/.manifest/manifest.yaml" <<'YAML'
 hooks:
@@ -97,22 +92,29 @@ hooks:
         manifest_config_write_guard:
           enabled: true
           event: PreToolUse
+          matcher: "Write|Edit"
           on_error: deny
           depends_on: [project_context]
 YAML
 out=$(run "$TMP/blocking") || { echo "FAIL blocking exit"; fails=$((fails+1)); }
 echo "$out" | grep -q '"status":"ok"' || { echo "FAIL blocking status"; fails=$((fails+1)); }
 [[ -f "$TMP/blocking/.zcode/config.json" ]] || { echo "FAIL blocking config not created"; fails=$((fails+1)); }
-gen_entry=$(jentry "$TMP/blocking/.zcode/config.json" "write_guard/manifest_config_write_guard") || { echo "FAIL blocking entry not found"; fails=$((fails+1)); }
-want_entry=$(jcanon "$FIX/blocking-entry.json") || { echo "FAIL blocking fixture unreadable"; fails=$((fails+1)); }
-[[ "$gen_entry" == "$want_entry" ]] || { echo "FAIL blocking entry mismatch"; echo "  got:  $gen_entry"; echo "  want: $want_entry"; fails=$((fails+1)); }
-idx=$(jidx "$TMP/blocking/.zcode/config.json" "write_guard/manifest_config_write_guard") || { echo "FAIL blocking idx"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.$idx.onError")" == "deny" ]] || { echo "FAIL blocking onError"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.$idx.manifestOwner")" == "manifest" ]] || { echo "FAIL blocking owner"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.$idx.manifestHookId")" == "write_guard/manifest_config_write_guard" ]] || { echo "FAIL blocking id"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.$idx.command")" == "manifest-hook-dispatch write_guard/manifest_config_write_guard" ]] || { echo "FAIL blocking command"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.$idx.runner")" == "process" ]] || { echo "FAIL blocking runner"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.$idx.event")" == "PreToolUse" ]] || { echo "FAIL blocking event"; fails=$((fails+1)); }
+gen_runner=$(jrunner "$TMP/blocking/.zcode/config.json" "write_guard/manifest_config_write_guard") || { echo "FAIL blocking runner not found"; fails=$((fails+1)); }
+want_runner=$(jcanon "$FIX/blocking-entry.json") || { echo "FAIL blocking fixture unreadable"; fails=$((fails+1)); }
+[[ "$gen_runner" == "$want_runner" ]] || { echo "FAIL blocking runner mismatch"; echo "  got:  $gen_runner"; echo "  want: $want_runner"; fails=$((fails+1)); }
+# The runner sits under the PreToolUse event with the matcher preserved.
+[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.matcher")" == "Write|Edit" ]] || { echo "FAIL blocking matcher"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.onError")" == "deny" ]] || { echo "FAIL blocking onError"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.command")" == "manifest-hook-dispatch" ]] || { echo "FAIL blocking command"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.args.0")" == "write_guard/manifest_config_write_guard" ]] || { echo "FAIL blocking hook id arg"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.type")" == "process" ]] || { echo "FAIL blocking type"; fails=$((fails+1)); }
+# No custom ownership properties may be present.
+if jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.manifestOwner" >/dev/null 2>&1; then
+  echo "FAIL blocking custom manifestOwner present"; fails=$((fails+1));
+fi
+if jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.manifestHookId" >/dev/null 2>&1; then
+  echo "FAIL blocking custom manifestHookId present"; fails=$((fails+1));
+fi
 
 # --- 2. each protocol fixture is well-formed JSON with documented fields ---
 # 2a. deny-output: explicit deny protocol shape

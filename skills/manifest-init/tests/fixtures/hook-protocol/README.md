@@ -17,7 +17,7 @@ handler.
 
 | File | Encodes |
 |------|---------|
-| `blocking-entry.json` | The exact generated `.zcode/config.json` entry for a blocking `PreToolUse` hook: `event`, `runner: "process"`, the fixed dispatcher `command`, the `manifestOwner`/`manifestHookId` ownership markers, and `onError: "deny"`. The test compares the entry produced by `hook-sync.pl` to this fixture by canonical-JSON equality. |
+| `blocking-entry.json` | The exact generated `.zcode/config.json` process-runner entry for a blocking `PreToolUse` hook: `type: "process"`, the fixed dispatcher `command` (`manifest-hook-dispatch`), the dedicated hook-ID argument (`write_guard/manifest_config_write_guard`), `enabled: true`, and `onError: "deny"`. Ownership is carried by the dispatcher command plus the hook-ID argument — there are no custom ZCode metadata fields. The test compares the entry produced by `hook-sync.pl` to this fixture by canonical-JSON equality. |
 | `deny-output.json` | The explicit deny output protocol shape: the JSON a hook writes to `stdout` (`hookSpecificOutput.permissionDecision: "deny"` with `hookEventName: "PreToolUse"`), plus the equivalent exit-code-2 form and the `deny > ask > allow` precedence rule. |
 | `timeout.json` | The timeout case: default `60000` ms, `timeoutMs` winning over `timeout`, and the two `onError` outcomes — `allow` lets the operation proceed with a diagnostic, `deny` rejects the tool call as if exit code 2 occurred. |
 | `malformed-output.json` | The malformed-output case: non-JSON is ignored and never enters the model context; only valid JSON starting with `{` after leading whitespace is parsed; unknown fields are ignored; a wrong field type or mismatched event name marks the current hook failed without affecting later hooks. |
