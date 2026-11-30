@@ -184,7 +184,7 @@ fi
 # only the ZCode hook synchronization. It never creates or rewrites the
 # Manifest configuration.
 if ((SYNC_HOOKS_ONLY)); then
-  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/manifest.yaml; run init first"
+  ((config_exists)) || fail "SYNC_REQUIRES_EXISTING_CONFIG: no .manifest/settings.yaml; run init first"
   sync_hooks
   echo "== MANIFEST HOOK SYNC REPORT =="
   if ((SYNC_FAILED)); then
@@ -214,7 +214,7 @@ if (( ! config_exists )); then
   [[ $TODOING == enabled ]] && todoing_enabled=true
   [[ $OPEN_SPEC == enabled ]] && openspec_enabled=true
   yaml_name=$(printf '%s' "$PROJECT_NAME" | perl -pe 's/\\/\\\\/g; s/"/\\"/g; s/\r/\\r/g')
-  tmp=$(mktemp "$MK/.manifest.yaml.XXXXXX")
+  tmp=$(mktemp "$MK/.settings.yaml.XXXXXX")
   {
     printf 'format_version: 1\nproject:\n  name: "%s"\n  tracks: %s\n  created: "%s"\n' "$yaml_name" "$TRACKS" "$(date +%F)"
     printf 'components:\n  todoing:\n    enabled: %s\n  openspec:\n    enabled: %s\ncontext_files:\n' "$todoing_enabled" "$openspec_enabled"
@@ -235,15 +235,15 @@ if (( ! config_exists )); then
   rm -f "$tmp"
 
   hash=$(sha256_of "$CONFIG")
-  tmp=$(mktemp "$MK/.checksum.XXXXXX")
+  tmp=$(mktemp "$MK/.settings-checksum.XXXXXX")
   printf 'sha256sum:%s\n' "$hash" >"$tmp"
   ln "$tmp" "$CHECKSUM" 2>/dev/null || { rm -f "$tmp"; fail CHECKSUM_RACE; }
   rm -f "$tmp"
 
-  INSTALLED+=(".manifest/manifest.yaml" ".manifest/manifest.yaml.checksum")
+  INSTALLED+=(".manifest/settings.yaml" ".manifest/settings.yaml.sha256")
   context_settings_present=1
 else
-  SKIPPED+=(".manifest/manifest.yaml (preserved; checksum valid)")
+  SKIPPED+=(".manifest/settings.yaml (preserved; checksum valid)")
 fi
 
 # Hook synchronization (FR 4.3): run as part of init/update when a `hooks:`
