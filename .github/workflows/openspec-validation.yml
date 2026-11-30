@@ -85,12 +85,19 @@ jobs:
         run: |
           wsl.exe --set-default-version 2
           if ($LASTEXITCODE -ne 0) { throw "Could not set WSL2 as the default version: $LASTEXITCODE" }
-          wsl.exe --install --web-download -d Ubuntu --no-launch
-          if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu installation failed: $LASTEXITCODE" }
-          $distros = wsl.exe --list --quiet
-          if (-not ($distros -match "Ubuntu")) { throw "Ubuntu WSL distribution is not registered" }
-          wsl.exe --distribution Ubuntu --user root --exec bash -lc "id -u"
-          if ($LASTEXITCODE -ne 0) { throw "Could not start Ubuntu WSL2 as root: $LASTEXITCODE" }
+          $rootfs = Join-Path $env:RUNNER_TEMP "ubuntu-noble-wsl-amd64-rootfs.tar.gz"
+          $rootfsUrl = "https://cloud-images.ubuntu.com/wsl/releases/noble/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz"
+          Invoke-WebRequest -Uri $rootfsUrl -OutFile $rootfs
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the official Ubuntu WSL rootfs" }
+          $expected = "8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea"
+          $actual = (Get-FileHash -Path $rootfs -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Ubuntu WSL rootfs SHA-256 mismatch: $actual" }
+          $installDir = Join-Path $env:RUNNER_TEMP "ubuntu-wsl"
+          New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+          wsl.exe --import ManifestUbuntu $installDir $rootfs --version 2
+          if ($LASTEXITCODE -ne 0) { throw "WSL2 Ubuntu import failed: $LASTEXITCODE" }
+          wsl.exe --distribution ManifestUbuntu --user root --exec bash -lc "id -u"
+          if ($LASTEXITCODE -ne 0) { throw "Could not start imported Ubuntu WSL2 as root: $LASTEXITCODE" }
 
       - name: Run Manifest regression tests inside WSL2 Ubuntu
         shell: pwsh
@@ -100,5 +107,5 @@ jobs:
           $relative = $workspace.Substring(3).Replace('\\', '/')
           $linuxWorkspace = "/mnt/$drive/$relative"
           $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh"
-          wsl.exe --distribution Ubuntu --user root --exec bash -lc $command
+          wsl.exe --distribution ManifestUbuntu --user root --exec bash -lc $command
           if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu regression tests failed: $LASTEXITCODE" }
