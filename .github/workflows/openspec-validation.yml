@@ -104,7 +104,7 @@ jobs:
         run: |
           $workspace = $env:GITHUB_WORKSPACE
           $drive = $workspace.Substring(0, 1).ToLowerInvariant()
-          $relative = $workspace.Substring(3).Replace('\\', '/')
+          $relative = $workspace.Substring(3).Replace('\', '/')
           $linuxWorkspace = "/mnt/$drive/$relative"
           $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh"
           wsl.exe --distribution ManifestUbuntu --user root --exec bash -lc $command
