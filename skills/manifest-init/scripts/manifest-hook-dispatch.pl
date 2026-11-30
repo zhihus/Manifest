@@ -45,8 +45,15 @@ use IPC::Open2 ();
 # path separators) relative to this root.
 # ---------------------------------------------------------------------------
 my $SCRIPT_DIR = __FILE__;
+# Normalize Windows backslashes to forward slashes so the path operations below
+# are uniform across operating systems. Without this, a Windows __FILE__ (which
+# uses backslashes) has no "/" components and the file-name strip below would
+# remove the entire path, leaving an empty directory and a broken sibling
+# resolution (CATALOG_MISSING). Perl accepts forward slashes on Windows.
+$SCRIPT_DIR =~ s{\\}{/}g;
 $SCRIPT_DIR =~ s{[^/]+$}{};
-$SCRIPT_DIR =~ s{\\$}{};
+$SCRIPT_DIR =~ s{/+$}{};
+$SCRIPT_DIR = '.' if length $SCRIPT_DIR == 0;
 my $HOOK_ROOT = "$SCRIPT_DIR/hook-dispatch";
 
 # ---------------------------------------------------------------------------

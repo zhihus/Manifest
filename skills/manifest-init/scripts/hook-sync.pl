@@ -40,10 +40,27 @@ use strict;
 use warnings;
 use JSON::PP ();
 
-# Fixed dispatcher command (documented form). The qualified hook ID
+# Dispatcher basename (documented form). The qualified hook ID
 # <group>/<hook> is appended as a single argument and serves as the second
-# identity part for ownership detection.
+# identity part for ownership detection. Ownership matches the command
+# basename regardless of path and extension (bare, .pl, .cmd).
 my $DISPATCHER = 'manifest-hook-dispatch';
+
+# The dispatcher is deployed project-locally under <project>/.zcode/hooks/ and
+# referenced through the ZCode template variable ${ZCODE_PROJECT_DIR}, which
+# ZCode expands at hook-run time. This is a genuinely resolvable, non
+# machine-dependent path: no bare PATH command, no hardcoded absolute path.
+my $HOOKS_SUBDIR = '.zcode/hooks';
+my $DISPATCHER_UNIX_CMD  = '${ZCODE_PROJECT_DIR}/' . $HOOKS_SUBDIR . '/manifest-hook-dispatch';
+my $DISPATCHER_WIN_CMD   = '${ZCODE_PROJECT_DIR}/' . $HOOKS_SUBDIR . '/manifest-hook-dispatch.cmd';
+# Detect Windows across all Perl build variants: native (MSWin32), Git Bash /
+# MSYS2 (msys), Cygwin (cygwin), and MinGW (mingw). The OS env var is a
+# fallback. The detected OS determines which entry point the generated
+# configuration references, so it must match the OS where ZCode will run the
+# hook (the same host that runs the synchronizer).
+my $IS_WINDOWS = ($^O =~ /^(?:MSWin32|msys|cygwin|mingw)/i)
+    || (($ENV{OS} || '') eq 'Windows_NT');
+my $DISPATCHER_CMD = $IS_WINDOWS ? $DISPATCHER_WIN_CMD : $DISPATCHER_UNIX_CMD;
 
 # The seven supported ZCode events (case-sensitive, exact match).
 my @SUPPORTED_EVENTS = (
@@ -141,7 +158,7 @@ for my $q (@effective_list) {
     my $struct = $hook_struct{$q};
     my $runner = {
         type    => 'process',
-        command => $DISPATCHER,
+        command => $DISPATCHER_CMD,
         args    => [$q, (defined $struct->{timeout_ms} && length $struct->{timeout_ms})
                          ? "$struct->{timeout_ms}" : '60000'],
         enabled => JSON::PP::true,
@@ -198,10 +215,16 @@ sub is_dispatcher_command {
     my ($cmd) = @_;
     return 0 unless defined $cmd && ref($cmd) eq '';
     # Accept the bare dispatcher name or a path whose basename is the
-    # dispatcher (with or without a .pl extension).
+    # dispatcher, with or without a .pl or .cmd extension (project-local
+    # entry points on either OS). The ${ZCODE_PROJECT_DIR} prefix is stripped
+    # by the path removal below.
     my $base = $cmd;
     $base =~ s{.*/}{};
-    $base =~ s{\\.pl\z}{};
+    # Strip a .pl or .cmd entry-point extension so the project-local entry
+    # points (manifest-hook-dispatch, .pl, .cmd) all reduce to the dispatcher
+    # basename. The dot is a literal dot (\., not \\., which would require a
+    # real backslash in the command).
+    $base =~ s{\.(?:pl|cmd)\z}{};
     return $base eq $DISPATCHER;
 }
 
@@ -373,6 +396,15 @@ for my $q (sort keys %owned_ids) {
 }
 
 # ---------------------------------------------------------------------------
+# Deploy the dispatcher, handler root, and catalog into the project-local
+# .zcode/hooks/ directory, and create the cross-platform entry points. This
+# runs only when at least one effective hook exists, and is idempotent.
+# ---------------------------------------------------------------------------
+if (@effective_list) {
+    deploy_dispatcher($config_path);
+}
+
+# ---------------------------------------------------------------------------
 # Write (only reached when everything is valid): serialize to a temp file in
 # the target directory, validate the serialized JSON, then replace atomically.
 # ---------------------------------------------------------------------------
@@ -449,5 +481,157 @@ sub copy_file {
     open(my $out, '>:raw', $dst) or return 0;
     print {$out} $data or do { close $out; return 0; };
     close $out or return 0;
+    return 1;
+}
+
+# ---------------------------------------------------------------------------
+# Deployment helpers. The dispatcher, handler root, and catalog are copied into
+# the project-local .zcode/hooks/ directory so each project is self-contained
+# for hooks. All writes are idempotent (content-compared before writing).
+# ---------------------------------------------------------------------------
+
+sub deploy_dispatcher {
+    my ($config_path) = @_;
+    my $zcode_dir = $config_path;
+    $zcode_dir =~ s{/[^/]+$}{};
+    $zcode_dir =~ s{\\[^\\]+$}{};
+    $zcode_dir = '.' unless length $zcode_dir;
+    my $hooks_dir = "$zcode_dir/hooks";
+    unless (-d $zcode_dir) {
+        mkdir($zcode_dir) or abort(['IO_ERROR: cannot create ' . $zcode_dir . ": $!"]);
+    }
+    unless (-d $hooks_dir) {
+        mkdir($hooks_dir) or abort(['IO_ERROR: cannot create ' . $hooks_dir . ": $!"]);
+    }
+
+    # Deploy the Perl dispatcher. It is self-locating, so from the project-local
+    # location it finds hook-dispatch/ and hook-catalog.json as siblings. Three
+    # entry points are produced so the dispatcher launches on both operating
+    # systems via ZCode's type:"process" runner without a shell:
+    #   manifest-hook-dispatch.pl   canonical Perl dispatcher (referenced by .cmd)
+    #   manifest-hook-dispatch      Unix entry point (shebang + executable bit)
+    #   manifest-hook-dispatch.cmd  Windows entry point (batch wrapper -> .pl)
+    my $dispatcher_src = "$SCRIPT_DIR/manifest-hook-dispatch.pl";
+    abort(['DEPLOY_MISSING: dispatcher not found: ' . $dispatcher_src])
+        unless -f $dispatcher_src;
+    my $dispatcher_body = read_file($dispatcher_src);
+    abort(['DEPLOY_FAILED: cannot read ' . $dispatcher_src])
+        unless defined $dispatcher_body;
+
+    # Normalize the Perl dispatcher to LF line endings. On a Windows checkout
+    # the source may carry CRLF; copied verbatim that would make the shebang
+    # `#!/usr/bin/env perl\r`, which fails on Linux with a confusing
+    # "perl\r: No such file or directory". LF is correct for Perl on both
+    # operating systems, so the .pl and the Unix entry point are always LF.
+    $dispatcher_body =~ s/\r\n/\n/g;
+
+    # Canonical .pl file, referenced by the Windows .cmd wrapper.
+    my $pl_entry = "$hooks_dir/manifest-hook-dispatch.pl";
+    write_if_changed($pl_entry, $dispatcher_body)
+        or abort(['DEPLOY_FAILED: cannot write ' . $pl_entry]);
+
+    # Unix entry point: an extension-less copy carrying the shebang and the
+    # executable bit, launched directly by ZCode's process runner.
+    my $unix_entry = "$hooks_dir/manifest-hook-dispatch";
+    write_if_changed($unix_entry, $dispatcher_body)
+        or abort(['DEPLOY_FAILED: cannot write ' . $unix_entry]);
+    chmod(0755, $unix_entry)
+        or abort(['DEPLOY_FAILED: cannot set executable bit on ' . $unix_entry . ": $!"]);
+
+    # Windows entry point: a batch wrapper that invokes the Perl dispatcher.
+    # CRLF line endings are required for a batch file.
+    my $cmd_entry = "$hooks_dir/manifest-hook-dispatch.cmd";
+    my $cmd_body  = '@perl "%~dp0manifest-hook-dispatch.pl" %*' . "\r\n";
+    write_if_changed($cmd_entry, $cmd_body)
+        or abort(['DEPLOY_FAILED: cannot write ' . $cmd_entry]);
+
+    # Deploy the catalog (normalized to LF like the dispatcher).
+    my $catalog_src = "$SCRIPT_DIR/hook-catalog.json";
+    my $catalog_dst = "$hooks_dir/hook-catalog.json";
+    abort(['DEPLOY_MISSING: catalog not found: ' . $catalog_src])
+        unless -f $catalog_src;
+    my $catalog_body = read_file($catalog_src);
+    abort(['DEPLOY_FAILED: cannot read ' . $catalog_src])
+        unless defined $catalog_body;
+    $catalog_body =~ s/\r\n/\n/g;
+    write_if_changed($catalog_dst, $catalog_body)
+        or abort(['DEPLOY_FAILED: cannot write ' . $catalog_dst]);
+
+    # Deploy the handler root (recursive, content-compared).
+    my $handler_src = "$SCRIPT_DIR/hook-dispatch";
+    my $handler_dst = "$hooks_dir/hook-dispatch";
+    abort(['DEPLOY_MISSING: handler root not found: ' . $handler_src])
+        unless -d $handler_src;
+    copy_tree($handler_src, $handler_dst)
+        or abort(['DEPLOY_FAILED: cannot copy handler root to ' . $handler_dst]);
+}
+
+sub read_file {
+    my ($path) = @_;
+    open(my $fh, '<:raw', $path) or return undef;
+    local $/;
+    my $data = <$fh>;
+    close $fh;
+    return $data;
+}
+
+# write_if_changed PATH CONTENT — idempotent write. Returns 1 on success
+# (whether the file was written or already had identical content) and 0 only on
+# a real error (undefined content, or an I/O failure). Callers treat a falsey
+# return as a deployment failure, so the no-op case MUST return true.
+sub write_if_changed {
+    my ($path, $content) = @_;
+    return 0 unless defined $content;
+    if (-f $path) {
+        my $existing = read_file($path);
+        return 1 if defined $existing && $existing eq $content;
+        # The destination exists with different content: remove it first. On
+        # Windows an existing read-only file cannot be opened with '>' (the
+        # dispatcher entry point is chmod 0755), so truncate-in-place is not
+        # portable. Unlinking first makes the overwrite reliable on both
+        # operating systems; the subsequent write recreates the file.
+        unlink $path;
+    }
+    open(my $fh, '>:raw', $path) or return 0;
+    print {$fh} $content or do { close $fh; return 0; };
+    close $fh or return 0;
+    return 1;
+}
+
+sub copy_tree {
+    my ($src, $dst) = @_;
+    unless (-d $dst) {
+        mkdir($dst) or return 0;
+    }
+    opendir(my $dh, $src) or return 0;
+    my @entries = readdir($dh);
+    closedir($dh);
+    for my $e (sort @entries) {
+        next if $e eq '.' || $e eq '..';
+        my $s = "$src/$e";
+        my $d = "$dst/$e";
+        if (-d $s) {
+            copy_tree($s, $d) or return 0;
+        } else {
+            my $content = read_file($s);
+            next unless defined $content;
+            # Normalize to LF so a Windows checkout of the skill does not deploy
+            # CRLF handlers into a project that may later run on Linux (the
+            # dispatcher and handlers are Perl, for which LF is correct on both
+            # operating systems).
+            $content =~ s/\r\n/\n/g;
+            if (-f $d) {
+                my $existing = read_file($d);
+                next if defined $existing && $existing eq $content;
+                # Remove the existing file before rewriting it so the
+                # overwrite works on Windows even when the destination is
+                # read-only (see write_if_changed).
+                unlink $d;
+            }
+            open(my $fh, '>:raw', $d) or return 0;
+            print {$fh} $content or do { close $fh; return 0; };
+            close $fh or return 0;
+        }
+    }
     return 1;
 }

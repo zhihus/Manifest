@@ -15,7 +15,7 @@ Use when the user asks to connect, initialize, install, or repair Manifest, or t
 - Never archive, replace, merge, or delete a conflicting user file automatically.
 - Never rewrite an existing `.manifest/settings.yaml` or checksum outside the explicit installer migration. The installer migrates a valid legacy `.manifest/manifest.yaml` pair only when the new paths are absent; ambiguous or damaged layouts are a hard stop.
 - Verify checksum and schema before any write. Stop on mismatch, missing checksum, malformed switches or unsupported format. Legacy filename migration is checksum-verified, byte-preserving and removes the old pair only after the new pair is verified.
-- Hook synchronization: when the configuration has a `hooks:` section, init/update synchronizes the effective hook set into `.zcode/config.json` (object-valued `hooks.events`, dispatcher command plus stable hook-ID argument, no custom ZCode metadata fields). A configuration without a `hooks:` section is left untouched; enabling hooks requires an explicit migration.
+- Hook synchronization: when the configuration has a `hooks:` section, init/update synchronizes the effective hook set into `.zcode/config.json` (object-valued `hooks.events`, dispatcher command plus stable hook-ID argument, no custom ZCode metadata fields). It also deploys the dispatcher, its handler root, and the catalog into the project's `.zcode/hooks/` and references the dispatcher through `${ZCODE_PROJECT_DIR}` (a genuinely resolvable, non machine-dependent path; no bare PATH command). A configuration without a `hooks:` section is left untouched; enabling hooks requires an explicit migration.
 - `--sync-hooks` runs only hook synchronization against an existing configuration; it never creates or rewrites Manifest configuration.
 - Hook synchronization is idempotent and fail-closed: on abort it writes nothing to ZCode configuration. No daemon or background process is started; ZCode reads hook configuration at session start, so changes apply on a new session or `/reload`, and new or modified hooks require manual Trust.
 - Each context file has an independent `context_files.<id>.enabled` switch. All context-file switches default to false; disabling a switch never deletes an existing file.
@@ -63,6 +63,7 @@ Use this mode when the project is already connected and the user asks to prepare
 ## Package
 
 - Installer: scripts/install.sh
+- Hook runtime: scripts/manifest-hook-dispatch.pl, scripts/hook-dispatch/, scripts/hook-catalog.json, scripts/hook-sync.pl, scripts/hook-validate.pl, scripts/hook-migrate.pl
 - Templates: templates/
 - Todoing bootstrap contract: references/todoing-bootstrap.md
 - Integrated runtime workflow: references/todoing-agent-workflow.md

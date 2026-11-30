@@ -119,11 +119,24 @@ Components:
 3. **Hook scripts** — small, separate check scripts. They do not keep duplicate settings and receive event context through ZCode JSON stdin.
 4. **ZCode Hooks** — invokes installed scripts on events.
 
+**Placement and launch.** During project init/update the synchronizer deploys
+the dispatcher, its approved handler root (`hook-dispatch/`), and the catalog
+(`hook-catalog.json`) into the project's `.zcode/hooks/` directory. Each
+project becomes self-contained for hooks: the dispatcher locates itself
+(`__FILE__`) and finds its sibling `hook-dispatch/` and `hook-catalog.json`
+without any `PATH` lookup. The generated entry references the dispatcher through
+the ZCode template variable `${ZCODE_PROJECT_DIR}` (for example,
+`${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch`), which ZCode expands
+at hook-run time. This is a genuinely resolvable, non machine-dependent path:
+no bare `PATH` command and no hardcoded absolute path. The entry points are
+cross-platform: on Unix the Perl dispatcher itself with a shebang and the
+executable bit; on Windows a `.cmd` wrapper that invokes the Perl dispatcher.
+
 No persistent background process is required. Synchronization runs during project init/update and on explicit request; configuration changes take effect in a new ZCode session or after a supported reload command.
 
 The installer must:
 - preserve hooks not managed by Manifest;
-- modify/delete only entries managed by Manifest. Ownership is determined solely by the supported process-runner data: the fixed dispatcher command (`manifest-hook-dispatch`) plus the dedicated stable hook-ID argument (`<group>/<hook>`). No custom metadata fields are added to the ZCode configuration; a partial or ambiguous ownership match is an abort with no write;
+- modify/delete only entries managed by Manifest. Ownership is determined solely by the supported process-runner data: the dispatcher command basename (`manifest-hook-dispatch`, regardless of path and `.pl`/`.cmd` extension) plus the dedicated stable hook-ID argument (`<group>/<hook>`). No custom metadata fields are added to the ZCode configuration; a partial or ambiguous ownership match is an abort with no write;
 - be idempotent;
 - verify writes and report conflicts;
 - never enable a hook whose dependencies are ineffective;
