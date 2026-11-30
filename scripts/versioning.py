@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Safe local Git tagging for Manifest development checkpoints and user releases.
+"""Safe local Git tagging for development checkpoints and user releases.
 
-This tool creates annotated local tags only. It never pushes tags or publishes
-GitHub Releases. Run it explicitly after reviewing the preflight output.
+Creates annotated local tags only. Never pushes tags or publishes GitHub Releases.
 """
 from __future__ import annotations
 
@@ -12,15 +11,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$")
-CHECKPOINT_RE = re.compile(r"^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-dev\\.([1-9][0-9]*)$")
+VERSION_RE = re.compile(r"^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$")
+CHECKPOINT_RE = re.compile(r"^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9]*)-dev\.([1-9][0-9]*)$")
 
 
 class VersioningError(RuntimeError):
     pass
 
 
-def run_git(root: Path, *args: str, check: bool = True) -> str:
+def run_git(root: Path, *args: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(root), *args],
         text=True,
@@ -28,7 +27,7 @@ def run_git(root: Path, *args: str, check: bool = True) -> str:
         stderr=subprocess.PIPE,
         check=False,
     )
-    if check and result.returncode:
+    if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
         raise VersioningError(f"git {' '.join(args)} failed: {detail}")
     return result.stdout.strip()
@@ -41,8 +40,8 @@ def read_version(root: Path) -> str:
     except OSError as exc:
         raise VersioningError(f"Cannot read VERSION: {exc}") from exc
     value = raw.strip()
-    if not VERSION_RE.fullmatch(value) or raw not in (value, value + "\\n"):
-        raise VersioningError("VERSION must contain exactly one X.Y.Z value and a final newline at most")
+    if not VERSION_RE.fullmatch(value) or raw not in (value, value + "\n"):
+        raise VersioningError("VERSION must contain exactly one X.Y.Z value and at most one final newline")
     return value
 
 
@@ -83,10 +82,11 @@ def preflight(root: Path, kind: str) -> tuple[str, str, str]:
         if branch != "develop":
             raise VersioningError(f"Checkpoint tags require branch develop; current branch is {branch}")
         tag = f"v{version}-dev.{checkpoint_sequence(version, tags)}"
-    else:
+    elif kind == "release":
         if branch != "master":
             raise VersioningError(f"Final release tags require branch master; current branch is {branch}")
-        if "develop" not in run_git(root, "branch", "--list").splitlines():
+        branches = run_git(root, "branch", "--list").splitlines()
+        if not any(item.strip().lstrip("* ").strip() == "develop" for item in branches):
             raise VersioningError("Local develop branch is missing; cannot verify release ancestry")
         ancestry = subprocess.run(
             ["git", "-C", str(root), "merge-base", "--is-ancestor", "develop", "HEAD"],
@@ -97,8 +97,8 @@ def preflight(root: Path, kind: str) -> tuple[str, str, str]:
         if ancestry.returncode:
             raise VersioningError("Current master does not contain the current develop commit")
         tag = f"v{version}"
-        if tag in tags:
-            raise VersioningError(f"Final tag already exists: {tag}")
+    else:
+        raise VersioningError(f"Unsupported tag kind: {kind}")
     if tag in tags:
         raise VersioningError(f"Tag already exists: {tag}")
     return version, head, tag
@@ -109,37 +109,29 @@ def create_tag(root: Path, kind: str, confirm: bool) -> None:
     version, head, tag = preflight(root, kind)
     if kind == "release" and not confirm:
         raise VersioningError("Final release requires --confirm-user-release after explicit user approval")
-    message = (
-        f"Development checkpoint {tag}"
-        if kind == "checkpoint"
-        else f"Manifest user release {tag}"
-    )
+    message = f"Development checkpoint {tag}" if kind == "checkpoint" else f"Manifest user release {tag}"
     run_git(root, "tag", "-a", tag, "-m", message, head)
     print(f"Created local annotated tag {tag} at {head[:12]}")
     print("The tag was not pushed. No GitHub Release was published.")
 
 
 def find_root(start: Path) -> Path:
-    output = subprocess.run(
+    result = subprocess.run(
         ["git", "-C", str(start), "rev-parse", "--show-toplevel"],
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
     )
-    if output.returncode:
+    if result.returncode:
         raise VersioningError("Run this command inside a Git repository")
-    return Path(output.stdout.strip())
+    return Path(result.stdout.strip())
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("status", "tag-checkpoint", "tag-release"))
-    parser.add_argument(
-        "--confirm-user-release",
-        action="store_true",
-        help="confirm that the user explicitly approved this final release",
-    )
+    parser.add_argument("--confirm-user-release", action="store_true")
     args = parser.parse_args()
     try:
         root = find_root(Path.cwd())
