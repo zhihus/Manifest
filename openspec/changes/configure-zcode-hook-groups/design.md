@@ -52,3 +52,5 @@ The first implementation delivers configuration validation and safe ZCode synchr
 - For blocking PreToolUse handlers, map Manifest `on_error: deny` to ZCode `onError: "deny"`.
 
 Source: https://zcode.z.ai/en/docs/hooks
+
+11. Treat every group and individual hook switch as an independent control. Changing one switch must not rewrite the stored values of other switches. Effective-state recalculation may deactivate dependents, but must never silently change their configured `enabled` values. Re-enabling a prerequisite restores dependents only when their own switches remain enabled. The UI/CLI must identify the exact affected hooks before applying a dependency-driven disable; cancellation leaves the configuration unchanged.
