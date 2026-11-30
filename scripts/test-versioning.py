@@ -63,6 +63,16 @@ class VersioningTests(unittest.TestCase):
             self.git("rev-parse", "HEAD"),
         )
 
+    def test_checkpoint_sequence_includes_fetched_remote_tags(self) -> None:
+        remote = self.root.parent / "remote.git"
+        subprocess.run(["git", "init", "--bare", str(remote)], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.git("remote", "add", "origin", str(remote))
+        self.git("tag", "-a", "v0.1.0-dev.1", "-m", "shared checkpoint")
+        self.git("push", "origin", "v0.1.0-dev.1")
+        self.git("tag", "-d", "v0.1.0-dev.1")
+        versioning.create_tag(self.root, "checkpoint", False)
+        self.assertEqual(self.git("tag", "--list"), "v0.1.0-dev.2")
+
     def test_checkpoint_rejects_wrong_branch(self) -> None:
         self.git("switch", "-c", "feature/test")
         with self.assertRaises(versioning.VersioningError):
