@@ -1,0 +1,32 @@
+name: Manifest init config migration
+
+on:
+  pull_request:
+    paths:
+      - "skills/manifest-init/**"
+      - "docs/architecture/configuration-structure.ru.md"
+      - ".github/workflows/manifest-init-config-migration.yml"
+  push:
+    branches:
+      - develop
+    paths:
+      - "skills/manifest-init/**"
+      - "docs/architecture/configuration-structure.ru.md"
+      - ".github/workflows/manifest-init-config-migration.yml"
+
+jobs:
+  config-migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: |
+          bash -n skills/manifest-init/scripts/install.sh
+          bash -n skills/manifest-init/tests/config-migration.sh
+      - name: Check Perl scripts
+        run: |
+          perl -c skills/manifest-init/scripts/hook-sync.pl
+          perl -c skills/manifest-init/scripts/hook-validate.pl
+          perl -c skills/manifest-init/scripts/hook-migrate.pl
+      - name: Test configuration migration
+        run: bash skills/manifest-init/tests/config-migration.sh

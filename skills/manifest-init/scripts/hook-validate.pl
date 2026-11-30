@@ -1,9 +1,9 @@
 #!/usr/bin/env perl
-# hook-validate.pl — validate the `hooks:` section of .manifest/manifest.yaml
+# hook-validate.pl — validate the `hooks:` section of .manifest/settings.yaml
 # and compute the deterministic effective state of every hook.
 #
-# Usage:  hook-validate.pl [path-to-manifest.yaml]
-#         (default: .manifest/manifest.yaml)
+# Usage:  hook-validate.pl [path-to-settings.yaml]
+#         (default: .manifest/settings.yaml)
 #
 # Output (stdout, JSON, core JSON::PP):
 #   valid:   {"valid": true,  "effective": ["<g>/<h>", ...], "ineffective": ["<g>/<h>", ...]}
@@ -21,7 +21,7 @@ use strict;
 use warnings;
 use JSON::PP ();
 
-my $path = $ARGV[0] || '.manifest/manifest.yaml';
+my $path = $ARGV[0] || '.manifest/settings.yaml';
 
 sub emit {
     my ($data) = @_;

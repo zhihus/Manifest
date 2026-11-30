@@ -5,15 +5,15 @@ TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; fails=0
 new_repo(){ mkdir -p "$1"; git -C "$1" init -q; }
 run(){ bash "$INIT" --project "$1" --templates "$TEMPLATES" --project-name demo --purpose test --tracks code "${@:2}"; }
 new_repo "$TMP/fresh"; run "$TMP/fresh" >"$TMP/fresh.out"
-for f in .manifest/manifest.yaml .manifest/manifest.yaml.checksum; do [[ -f "$TMP/fresh/$f" ]] || { echo "FAIL fresh missing $f"; fails=$((fails+1)); }; done
-grep -A1 '^  todoing:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL Todoing default"; fails=$((fails+1)); }
-grep -A1 '^  openspec:' "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL OpenSpec default"; fails=$((fails+1)); }
-before_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manifest/manifest.yaml.checksum")
+for f in .manifest/settings.yaml .manifest/settings.yaml.sha256; do [[ -f "$TMP/fresh/$f" ]] || { echo "FAIL fresh missing $f"; fails=$((fails+1)); }; done
+grep -A1 '^  todoing:' "$TMP/fresh/.manifest/settings.yaml" | grep -q 'enabled: true' || { echo "FAIL Todoing default"; fails=$((fails+1)); }
+grep -A1 '^  openspec:' "$TMP/fresh/.manifest/settings.yaml" | grep -q 'enabled: true' || { echo "FAIL OpenSpec default"; fails=$((fails+1)); }
+before_rerun=$(sha256sum "$TMP/fresh/.manifest/settings.yaml" "$TMP/fresh/.manifest/settings.yaml.sha256")
 run "$TMP/fresh" >"$TMP/fresh-rerun.out"
-after_rerun=$(sha256sum "$TMP/fresh/.manifest/manifest.yaml" "$TMP/fresh/.manifest/manifest.yaml.checksum")
+after_rerun=$(sha256sum "$TMP/fresh/.manifest/settings.yaml" "$TMP/fresh/.manifest/settings.yaml.sha256")
 [[ "$before_rerun" == "$after_rerun" ]] || { echo "FAIL fresh rerun changed config"; fails=$((fails+1)); }
 for id in agents llm-navigation versioning releases logging code-rules test-rules commit-rules version llmignore; do
- grep -A2 "^  $id:" "$TMP/fresh/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL context default $id"; fails=$((fails+1)); }
+ grep -A2 "^  $id:" "$TMP/fresh/.manifest/settings.yaml" | grep -q 'enabled: false' || { echo "FAIL context default $id"; fails=$((fails+1)); }
 done
 for f in AGENTS.md llms.txt VERSIONING.md RELEASES.md LOG_RULES.md CODE_RULES.md TEST_RULES.md COMMIT_RULES.md VERSION .llmignore; do [[ ! -e "$TMP/fresh/$f" ]] || { echo "FAIL unexpected optional file $f"; fails=$((fails+1)); }; done
 [[ -f "$TMP/fresh/openspec/config.yaml" ]] || { echo "FAIL OpenSpec config missing"; fails=$((fails+1)); }
@@ -22,7 +22,7 @@ cmp -s "$TEMPLATES/openspec-config.yaml" "$TMP/fresh/openspec/config.yaml" || { 
 grep -q '^temp/$' "$TMP/fresh/.gitignore" || { echo "FAIL temp ignore"; fails=$((fails+1)); }
 new_repo "$TMP/explicit-openspec-disabled"
 run "$TMP/explicit-openspec-disabled" --openspec disabled >"$TMP/explicit-openspec-disabled.out"
-grep -A1 '^  openspec:' "$TMP/explicit-openspec-disabled/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL explicit OpenSpec disable"; fails=$((fails+1)); }
+grep -A1 '^  openspec:' "$TMP/explicit-openspec-disabled/.manifest/settings.yaml" | grep -q 'enabled: false' || { echo "FAIL explicit OpenSpec disable"; fails=$((fails+1)); }
 [[ ! -e "$TMP/explicit-openspec-disabled/openspec" ]] || { echo "FAIL OpenSpec disabled but scaffold created"; fails=$((fails+1)); }
 new_repo "$TMP/single"
 run "$TMP/single" --context-file agents=enabled >"$TMP/single.out"
@@ -36,11 +36,11 @@ run "$TMP/partial" --context-file agents=enabled --context-file code-rules=enabl
 grep -q '^owned$' "$TMP/partial/AGENTS.md" || { echo "FAIL existing file overwritten"; fails=$((fails+1)); }
 [[ -f "$TMP/partial/CODE_RULES.md" ]] || { echo "FAIL selected missing file not added"; fails=$((fails+1)); }
 [[ ! -e "$TMP/partial/llms.txt" ]] || { echo "FAIL disabled context file installed"; fails=$((fails+1)); }
-cp "$TMP/partial/.manifest/manifest.yaml" "$TMP/config"; cp "$TMP/partial/.manifest/manifest.yaml.checksum" "$TMP/checksum"
+cp "$TMP/partial/.manifest/settings.yaml" "$TMP/config"; cp "$TMP/partial/.manifest/settings.yaml.sha256" "$TMP/checksum"
 run "$TMP/partial" >/dev/null
-cmp -s "$TMP/config" "$TMP/partial/.manifest/manifest.yaml" || { echo "FAIL config changed"; fails=$((fails+1)); }
-cmp -s "$TMP/checksum" "$TMP/partial/.manifest/manifest.yaml.checksum" || { echo "FAIL checksum changed"; fails=$((fails+1)); }
-printf '\n# tamper\n' >>"$TMP/partial/.manifest/manifest.yaml"
+cmp -s "$TMP/config" "$TMP/partial/.manifest/settings.yaml" || { echo "FAIL config changed"; fails=$((fails+1)); }
+cmp -s "$TMP/checksum" "$TMP/partial/.manifest/settings.yaml.sha256" || { echo "FAIL checksum changed"; fails=$((fails+1)); }
+printf '\n# tamper\n' >>"$TMP/partial/.manifest/settings.yaml"
 if run "$TMP/partial" >"$TMP/tamper.out" 2>&1; then echo "FAIL tamper accepted"; fails=$((fails+1)); else grep -q CHECKSUM_MISMATCH "$TMP/tamper.out" || { echo "FAIL tamper diagnostic"; fails=$((fails+1)); }; fi
 new_repo "$TMP/legacy"; mkdir -p "$TMP/legacy/.manifest"; printf 'project_name=old\n' >"$TMP/legacy/.manifest/manifest.yaml"
 printf 'sha256sum:%s\n' "$(sha256sum "$TMP/legacy/.manifest/manifest.yaml" | awk '{print $1}')" >"$TMP/legacy/.manifest/manifest.yaml.checksum"
@@ -93,7 +93,7 @@ fi
 # non-zero exit and must NOT print "INIT OK" (fix #10).
 new_repo "$TMP/syncfail"
 run "$TMP/syncfail" >"$TMP/syncfail-init.out"
-cat >> "$TMP/syncfail/.manifest/manifest.yaml" <<'YAML'
+cat >> "$TMP/syncfail/.manifest/settings.yaml" <<'YAML'
 hooks:
   groups:
     g:
@@ -104,7 +104,7 @@ hooks:
           event: PreToolUse
           depends_on: []
 YAML
-printf 'sha256sum:%s\n' "$(sha256sum "$TMP/syncfail/.manifest/manifest.yaml" | awk '{print $1}')" > "$TMP/syncfail/.manifest/manifest.yaml.checksum"
+printf 'sha256sum:%s\n' "$(sha256sum "$TMP/syncfail/.manifest/settings.yaml" | awk '{print $1}')" > "$TMP/syncfail/.manifest/settings.yaml.sha256"
 if run "$TMP/syncfail" >"$TMP/syncfail.out" 2>&1; then
   echo "FAIL syncfail: install.sh should exit non-zero on sync abort"; fails=$((fails+1));
 else
