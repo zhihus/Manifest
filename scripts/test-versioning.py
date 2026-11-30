@@ -45,6 +45,11 @@ class VersioningTests(unittest.TestCase):
         with self.assertRaises(versioning.VersioningError):
             versioning.read_version(self.root)
 
+    def test_checkpoint_tag_requires_three_complete_semver_components(self) -> None:
+        self.assertIsNotNone(versioning.CHECKPOINT_RE.fullmatch("v0.1.0-dev.1"))
+        self.assertIsNone(versioning.CHECKPOINT_RE.fullmatch("v0.1.-dev.1"))
+        self.assertIsNone(versioning.CHECKPOINT_RE.fullmatch("v0.1.0-dev.0"))
+
     def test_checkpoint_sequence_uses_next_unused_number(self) -> None:
         tags = ["v0.1.0-dev.1", "v0.1.0-dev.3", "v0.2.0-dev.1"]
         self.assertEqual(versioning.checkpoint_sequence("0.1.0", tags), 4)
