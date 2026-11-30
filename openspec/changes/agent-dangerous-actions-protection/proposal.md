@@ -1,0 +1,77 @@
+# Proposal: Agent dangerous-actions protection
+
+## Why
+
+An AI agent working in a connected project can perform dangerous actions
+through its tools — destructive file operations, writes to protected paths,
+`curl … | sh`, outbound data transfer, and Git-history rewrites. Manifest has
+no mechanism to intercept these calls before execution and tell the agent what
+to do instead. This change defines that policy and implements the interception
+mechanism as a ZCode `PreToolUse` hook handler, building on the existing
+`manifest-hook-configuration` and `manifest-hook-dispatch` infrastructure that
+is already implemented.
+
+The source of truth for the design is
+`docs/architecture/agent-dangerous-actions-protection.ru.md` (v1.0.0, draft).
+This change implements the interception and denial stages (policy, interception,
+and agent notification) and explicitly defers the user-confirmation flow, the
+Git/`context-files-guard` integration, and the audit journal to follow-up work.
+
+## What Changes
+
+- Add a **dangerous-actions policy** stored in `.manifest/settings.yaml` under
+  the `dangerous_actions` hook group's `policy` field: a set of categories,
+  each with one or more pattern rules over the tool-call input (`tool_input`),
+  and a single **refusal message**. The policy is user-configurable and cannot
+  be overridden by an agent prompt.
+- Add an **interception handler** invoked by the existing dispatcher on
+  `PreToolUse`: it reads the full tool call from stdin, reads the
+  `dangerous_actions` policy from `.manifest/settings.yaml` using a line-based
+  parser, evaluates `tool_input` against the category patterns, and returns a
+  strict JSON decision. On a match it returns `permissionDecision: "deny"` with
+  the configured refusal message; on no match it returns `allow`.
+- The **refusal message is stored in the Manifest configuration** so it can be
+  edited without touching the handler. The default message tells the agent that
+  dangerous commands are prohibited and that, instead of deleting something in
+  the project folder, it must move it to the `temp/` folder.
+- **Extend the `hooks:` validator** to parse and check the `policy` field
+  (structure, required fields, categories, patterns, message). No separate
+  top-level section or additional settings file is introduced.
+- Register the handler as a new hook group in the Manifest hook configuration
+  (a `dangerous_actions` group inside `hooks:`) with a single `PreToolUse`
+  hook. The only switch that enables the protection is the hook's `enabled`
+  flag in `hooks:`; no second switch is introduced. The handler is constrained
+  to the approved hook root and invoked by the existing dispatcher. No new hook
+  manager, no plugin, no daemon.
+
+## Capabilities
+
+- **New Capabilities**
+  - `agent-dangerous-actions-protection` — the dangerous-actions policy, the
+    `PreToolUse` interception handler, the deny-and-notify decision, and the
+    configurable refusal message.
+
+- **Modified Capabilities**
+  - None. The new hook group is a configuration entry that reuses the existing
+    `manifest-hook-configuration` model; no requirement of that capability
+    changes.
+
+## Impact
+
+- New handler script (the interception handler) under the approved hook root,
+  invoked by the existing `manifest-hook-dispatch` dispatcher.
+- A new `dangerous_actions` hook group inside `hooks:` in
+  `.manifest/settings.yaml` (with its `policy` field: categories, patterns,
+  refusal message), plus an extension of the `hooks:` validator to check it.
+- Depends on the existing `manifest-hook-configuration` and
+  `manifest-hook-dispatch` capabilities; does not modify them.
+
+## Out of scope
+
+- The user-confirmation flow (`ask` decision, user prompt, call-bound
+  confirmation, confirmation timeout).
+- Git-level interception and `context-files-guard` integration (stage 4).
+- The audit journal (stage 5).
+- Semantic analysis of intent beyond pattern rules.
+- Rewriting the tool-call input (`updatedInput`).
+- A standalone plugin or a background service.
