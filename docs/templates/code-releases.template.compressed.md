@@ -4,25 +4,19 @@
 - `develop`: ongoing development and integration.
 - `master`: approved user-release state.
 
-## Commands
-- `python scripts/versioning.py status`: inspect version, commit and next checkpoint.
-- `python scripts/versioning.py tag-checkpoint`: create local annotated `vX.Y.Z-dev.N` on `develop`.
-- `python scripts/versioning.py tag-release --confirm-user-release`: create local annotated `vX.Y.Z` on `master` after explicit approval.
-- Commands never push tags or publish GitHub Releases.
-
 ## Development checkpoint
 1. Verify clean `develop` and successful checks.
 2. Fetch tags from `origin`; stop if synchronization fails.
-3. Choose the next unused `N` for the `VERSION` value.
-4. Create annotated `vX.Y.Z-dev.N` on the exact commit; push only when sharing is intended.
-5. Never publish a GitHub Release for a checkpoint.
+3. Choose the next unused `N` for the `VERSION` value across local and fetched remote tags.
+4. Create annotated `vX.Y.Z-dev.N` on the exact commit: `git tag -a vX.Y.Z-dev.N -m "Development checkpoint"`.
+5. Push only when sharing is intended; never publish a GitHub Release for a checkpoint.
 
 ## User release
 1. Review accumulated changes since the previous final release.
 2. Agree scope, SemVer version and curated release notes with the user.
 3. Build: `{{BUILD_COMMAND}}`; verify: `{{VERIFICATION_STEPS}}`.
 4. Merge verified `develop` into `master`; build and verify `master`.
-5. Create annotated immutable `vX.Y.Z` on `master`.
+5. Create annotated immutable `vX.Y.Z` on `master`: `git tag -a vX.Y.Z -m "User release"`.
 6. Publish a GitHub Release with approved notes and artifact `{{RELEASE_ARTIFACT_PATH}}`.
 
 ## Rules
