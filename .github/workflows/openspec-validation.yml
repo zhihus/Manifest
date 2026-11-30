@@ -58,5 +58,8 @@ jobs:
       - name: Check bilingual Todoing runbook contract
         run: bash scripts/test-todoing-runbook.sh
 
-      - name: Validate active changes and specs
+      - name: Validate current integrated workflow change
+        run: openspec validate align-manifest-init-integrated-workflow --type change
+
+      - name: Validate all active changes and specs
         run: openspec validate --all
