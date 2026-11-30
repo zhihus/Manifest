@@ -4,70 +4,42 @@
 
 ### Requirement: Component defaults and independence
 
-New project configuration MUST enable both Todoing and OpenSpec by default.
-Their switches MUST remain independent. Context-file switches MUST remain
-individually configurable and default to false. All optional control switches
-MUST remain false by default.
+New configuration MUST enable both Todoing and OpenSpec by default. Both
+component switches remain independent. It MUST define a separate boolean
+switch for each supported context file, all disabled by default. All seven
+optional controls remain disabled by default.
 
-#### Scenario: New project defaults
+#### Scenario: Default switches
 
-- WHEN a new project is initialized without component overrides
-- THEN `components.todoing.enabled` is `true`
-- AND `components.openspec.enabled` is `true`
-- AND every context-file switch is `false`
-- AND every optional control switch is `false`
+- WHEN a new configuration is generated without component overrides
+- THEN Todoing and OpenSpec are enabled
+- AND every context-file switch is disabled
+- AND workflow_preflight, git_hooks, git_checks, openspec_validation, tests,
+  review_gate, and additional_gates are disabled
 
-#### Scenario: Explicit component selection
-
-- WHEN the user explicitly selects a component state for a new project
-- THEN the installer writes the selected boolean values
-- AND does not change the other component switch implicitly
-
-#### Scenario: Existing configuration
-
-- WHEN a valid Manifest configuration already exists
-- THEN initialization preserves the configuration and checksum byte-for-byte
-- AND does not apply the new defaults or silently migrate the project
+## ADDED Requirements
 
 ### Requirement: Integrated Todoing and OpenSpec workflow
 
-Every ordinary project change MUST use both Todoing and OpenSpec. Todoing is the
-source of truth for task status, outcome, versions, history, dependencies,
-Reviews, and locks. OpenSpec is the source of requirements, scenarios, design
-when needed, FR decomposition, and completion records. Git is the source of
-code and commit history.
+Every ordinary project change MUST use both Todoing and OpenSpec. Todoing is
+the source of task status, outcome, versions, history, dependencies, Reviews,
+and locks. OpenSpec is the source of requirements, scenarios, design when
+needed, and FR decomposition. Git is the source of code and commits.
 
-#### Scenario: Required components unavailable
+#### Scenario: Both components are required
 
-- GIVEN either Todoing or OpenSpec is disabled, missing, or incompatible
-- WHEN the agent is asked to make an ordinary project change
-- THEN it stops before modifying project files
-- AND reports the exact missing or disabled prerequisite
-- AND does not fall back to Todoing-only or OpenSpec-only task management
+- WHEN either Todoing or OpenSpec is disabled, missing, or incompatible
+- THEN the agent stops before modifying project files
+- AND reports the exact prerequisite
+- AND does not fall back to a single-component workflow
 
-#### Scenario: Add OpenSpec scaffolding non-destructively
+#### Scenario: One task maps to one change
 
-- GIVEN OpenSpec is enabled and a new project has no OpenSpec files
-- WHEN Manifest initializes the connection
-- THEN it creates `openspec/specs/` and `openspec/changes/`
-- AND adds the approved `openspec/config.yaml` template only if absent
-- AND does not install a second set of OpenSpec agent skills
-
-#### Scenario: Preserve existing OpenSpec data
-
-- GIVEN any OpenSpec directory or file already exists
-- WHEN Manifest initializes the connection
-- THEN it preserves existing OpenSpec files byte-for-byte
-- AND reports invalid or conflicting paths instead of overwriting them
-
-#### Scenario: One global task maps to one change
-
-- GIVEN the Analyst and user prepare an independently meaningful project task
-- WHEN the linked workflow artifacts are created
+- WHEN the Analyst and user prepare an independently meaningful project task
 - THEN exactly one Todoing task is created in `backlog`
 - AND exactly one OpenSpec change is created with the matching change ID
-- AND Todoing stores one project-scoped `openspec.change` external reference
-- AND FR implementation items remain inside OpenSpec `tasks.md`, not separate Todoing tasks
+- AND Todoing stores one project-scoped `openspec.change` reference
+- AND FR items remain inside OpenSpec `tasks.md`, not separate Todoing tasks
 
 #### Scenario: Avoid duplicate tasks
 
@@ -76,54 +48,56 @@ code and commit history.
 - THEN the existing task is reused or the uncertainty is resolved
 - AND a duplicate is not created merely because a locked task is absent from the visible list
 
-#### Scenario: User approval is required
+#### Scenario: User approval gate
 
 - GIVEN the task and OpenSpec change are being prepared in `backlog`
 - WHEN the user has not explicitly approved execution
 - THEN the task remains in `backlog`
 - AND no implementation is dispatched and no execution lock is acquired
 
-#### Scenario: User approves execution
+#### Scenario: Independent Review and completion
 
-- GIVEN the user explicitly approves the prepared task
-- WHEN the Orchestrator records the approval
-- THEN only the user-authorized transition `backlog → ready` is performed
-- AND the current task version is recorded through `task.version.approve`
-- AND the OpenSpec change remains linked to the same Todoing task
-
-#### Scenario: Task lifecycle and independent review
-
-- GIVEN the user-approved task is ready and dependencies are complete
-- WHEN the Orchestrator executes it
-- THEN the Orchestrator acquires and retains the Todoing lock
-- AND the task transitions through `in_progress`, `review`, and `verified`
-- AND a reviewer other than the executor records the Review
-- AND `changes_requested` returns the task to `in_progress` and increments `revision_count` once per Review record
-
-#### Scenario: Successful completion
-
-- GIVEN Review is approved and all acceptance checks pass
-- WHEN the Orchestrator completes the task
-- THEN it archives the OpenSpec change and merges the Git branch
-- AND records the final merge SHA through `task.commit.finalize`
-- AND transitions the task to `completed`
-- AND releases the lock
+- GIVEN implementation has been handed to an independent Reviewer
+- WHEN the Reviewer approves the exact task version
+- THEN Todoing moves through `review` to `verified`
+- AND only the Orchestrator completes the task after OpenSpec archive, Git merge,
+  and final commit marker are recorded
 
 #### Scenario: User-approved cancellation
 
-- GIVEN the user explicitly confirms cancellation
-- WHEN the Orchestrator cancels the task
-- THEN it records `outcome=cancelled` through `task.cancel`
-- AND archives the OpenSpec change with `--skip-specs`
-- AND does not merge the change into permanent OpenSpec specifications
-- AND releases the lock
+- GIVEN the user explicitly approves cancellation
+- WHEN the Orchestrator cancels the linked task
+- THEN Todoing records outcome `cancelled`
+- AND the OpenSpec change is archived without merging its delta into permanent specs
+
+### Requirement: OpenSpec scaffolding is added non-destructively
+
+When OpenSpec is enabled, Manifest MUST create the required OpenSpec directory
+structure and add its approved configuration template only when the target is
+absent. It MUST preserve existing OpenSpec data.
+
+#### Scenario: New OpenSpec connection
+
+- GIVEN OpenSpec is enabled and no OpenSpec files exist
+- WHEN Manifest initializes the connection
+- THEN it creates `openspec/specs/` and `openspec/changes/`
+- AND adds the approved `openspec/config.yaml` template
+- AND does not install a second set of OpenSpec agent skills
+
+#### Scenario: Existing OpenSpec connection
+
+- GIVEN an OpenSpec directory or configuration already exists
+- WHEN Manifest initializes the connection
+- THEN existing files remain byte-identical
+- AND missing required directories may be added
+- AND invalid or conflicting paths are reported without overwriting user data
 
 ### Requirement: Agent skill provides the integrated runtime workflow
 
 The distributed `manifest-init` skill MUST select the integrated Todoing/OpenSpec
-workflow for ordinary project changes. It MUST NOT describe Todoing/OpenSpec
-coordination as a frozen stage or expose a Todoing-only fallback for project
-changes. It MUST NOT require project context files to be copied or enabled.
+workflow for ordinary project changes. It MUST NOT describe coordination as a
+frozen stage or expose a Todoing-only fallback. It MUST NOT require project
+context files to be copied or enabled.
 
 #### Scenario: Runtime task request
 
@@ -152,4 +126,4 @@ verified runtime control.
 - GIVEN role agents can invoke the Todoing binary directly
 - WHEN the skill describes the current trust boundary
 - THEN it states that role isolation is procedural, not technically enforced
-- AND it does not claim the workflow instructions are a security boundary
+- AND it does not claim workflow instructions are a security boundary

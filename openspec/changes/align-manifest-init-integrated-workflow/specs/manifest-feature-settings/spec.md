@@ -1,14 +1,12 @@
 # Spec Delta: Manifest feature settings
 
-## MODIFIED Requirements
+## ADDED Requirements
 
 ### Requirement: Independent component switches
 
 The configuration MUST define independent boolean switches for Todoing and
 OpenSpec. Both MUST default to enabled for newly initialized projects.
-Disabling one switch MUST NOT implicitly change the other. Ordinary project
-changes require both components; a disabled component blocks the integrated
-workflow rather than enabling a single-component fallback.
+Disabling one switch MUST NOT implicitly change the other.
 
 #### Scenario: Initial component defaults
 
@@ -21,6 +19,11 @@ workflow rather than enabling a single-component fallback.
 - THEN only that component's switch is false
 - AND the other component's switch retains its selected value
 
+### Requirement: Integrated workflow requires both components
+
+Ordinary project changes MUST use both Todoing and OpenSpec. A disabled,
+missing, or incompatible component MUST block the integrated workflow.
+
 #### Scenario: Disabled component blocks ordinary work
 
 - GIVEN either Todoing or OpenSpec is disabled, missing, or incompatible
@@ -28,9 +31,3 @@ workflow rather than enabling a single-component fallback.
 - THEN it stops before modifying project files
 - AND reports the missing prerequisite
 - AND does not fall back to Todoing-only or OpenSpec-only task management
-
-#### Scenario: Existing configuration
-
-- WHEN a project already has a valid Manifest configuration
-- THEN initialization preserves its configuration and checksum byte-identically
-- AND does not apply the new defaults automatically

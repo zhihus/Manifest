@@ -5,7 +5,9 @@
 - [x] fr-1.1-enable-openspec-by-default
   Change `skills/manifest-init/scripts/install.sh` so new projects default
   `components.openspec.enabled` to true while preserving the explicit
-  `--openspec enabled|disabled` override. Update
+  `--openspec enabled|disabled` override. Verify that enabled projects receive
+  `openspec/specs/`, `openspec/changes/`, and the config template, while disabled
+  projects receive no OpenSpec scaffold. Update
   `skills/manifest-init/tests/test-install.sh` to assert both Todoing and
   OpenSpec default to true, and add an explicit-disabled case. Preserve
   existing-config immutability, checksum, context-file defaults, and optional
@@ -32,7 +34,8 @@
   task/change ID mapping, external reference, backlog approval, baseline,
   dependency checks, lock custody, Review, completion, cancellation, and
   recovery. Update `todoing-bootstrap.md` to require both components and
-  remove the obsolete standalone-mode statement.
+  remove the obsolete standalone-mode statement. Align the OpenSpec config
+  template so it does not direct agents to auto-upgrade or rerun init.
   Stop: reference and bootstrap describe the same integrated contract and do
   not permit project changes without both components.
   Maps to scenarios: One global task maps to one change; User approval is required; Task lifecycle and independent review; Successful completion; User-approved cancellation

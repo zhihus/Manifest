@@ -75,57 +75,12 @@ For a project without an existing Manifest configuration, the system MUST derive
 
 ### Requirement: Component defaults and independence
 
-New configuration MUST enable both Todoing and OpenSpec by default. Both component switches remain independent. It MUST define a separate boolean switch for each supported context file, all disabled by default. All seven optional controls remain disabled by default.
+New configuration MUST enable Todoing and disable OpenSpec by default. Both component switches remain independent. It MUST define a separate boolean switch for each supported context file, all disabled by default. All seven optional controls remain disabled by default.
 
 #### Scenario: Default switches
 
 - WHEN a new configuration is generated without component overrides
-- THEN Todoing and OpenSpec are enabled, every context-file switch is disabled, and workflow_preflight, git_hooks, git_checks, openspec_validation, tests, review_gate, and additional_gates are disabled
-
-### Requirement: Integrated Todoing and OpenSpec workflow
-
-Every ordinary project change MUST use both Todoing and OpenSpec. Todoing is
-the source of task status, outcome, versions, history, dependencies, Reviews,
-and locks. OpenSpec is the source of requirements, scenarios, design when
-needed, and FR decomposition. Git is the source of code and commits.
-
-#### Scenario: Both components are required
-
-- WHEN either Todoing or OpenSpec is disabled, missing, or incompatible
-- THEN the agent stops before modifying project files
-- AND reports the exact prerequisite
-- AND does not fall back to a single-component workflow
-
-#### Scenario: One task maps to one change
-
-- WHEN the Analyst and user prepare an independently meaningful project task
-- THEN exactly one Todoing task is created in `backlog`
-- AND exactly one OpenSpec change is created with the matching ID
-- AND Todoing stores a project-scoped `openspec.change` reference
-- AND FR items remain inside OpenSpec `tasks.md`, not separate Todoing tasks
-
-#### Scenario: User approves execution
-
-- GIVEN the linked Todoing task and OpenSpec change are being prepared in `backlog`
-- WHEN the user explicitly approves execution
-- THEN the Orchestrator records the user-authorized transition to `ready`
-- AND approves the exact current Todoing version as the baseline
-- AND no implementation starts before that decision
-
-#### Scenario: Independent Review and completion
-
-- GIVEN implementation has been handed to an independent Reviewer
-- WHEN the Reviewer approves the exact task version
-- THEN Todoing moves through `review` to `verified`
-- AND only the Orchestrator completes the task after OpenSpec archive, Git merge,
-  and final commit marker are recorded
-
-#### Scenario: User-approved cancellation
-
-- GIVEN the user explicitly approves cancellation
-- WHEN the Orchestrator cancels the linked task
-- THEN Todoing records outcome `cancelled`
-- AND the OpenSpec change is archived without merging its delta into permanent specs
+- THEN Todoing is enabled, OpenSpec is disabled, every context-file switch is disabled, and workflow_preflight, git_hooks, git_checks, openspec_validation, tests, review_gate, and additional_gates are disabled
 
 ### Requirement: Todoing bootstrap is non-destructive
 
