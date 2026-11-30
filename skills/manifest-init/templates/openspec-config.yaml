@@ -8,8 +8,7 @@ context: |
   on an initialized project; Manifest creates the required OpenSpec structure
   and adds this config template only when the target file is absent.
   
-  Task-size calibration (measured on the sequential-ratio-compression run, Qwen3.8-27B): a doc-editing task takes the executor about 2-3 minutes; a code task with a scripted verification scenario takes about 5-8 minutes.
-  When unsure about task size, split by deliverable files, not by characters.
+  Calibrate task size using measurements from the current project, model, and runtime. Do not reuse timing estimates from a different environment. When unsure about task size, split by deliverable files, not by characters.
   The executor commits after each completed stage - never accumulate all work until the end of the task (protection against the ZCode 600 s subagent watchdog bug).
   Heavy verification is split into its own task, not attached to the implementation task.
   If an executor exceeds the 10-minute limit, the task is too large: split it in the next spec revision and record the fact in tasks.md.
