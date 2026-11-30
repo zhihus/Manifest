@@ -31,3 +31,14 @@
 - Stop if branch, VERSION, ancestry, sequence, or tag uniqueness cannot be verified.
 - No merge, final tag, or GitHub Release without explicit user approval.
 - No rebase, force-push, or direct commits to master.
+
+## Release notes format
+
+Use only applicable sections:
+- Summary: what this release enables or improves.
+- Added: new user-visible capabilities.
+- Changed: behavior or workflow changes.
+- Fixed: user-visible defects corrected.
+- Breaking changes and migration: compatibility impact and required user actions.
+
+Describe outcomes and user impact, not a raw commit list. Omit empty sections.
