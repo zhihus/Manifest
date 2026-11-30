@@ -114,7 +114,8 @@ my %catalog;
         unless defined $base && ref($base) eq 'HASH';
     $catalog{$_} = 1 for keys %$base;
 }
-if (defined $ENV{MANIFEST_HOOK_CATALOG} && length $ENV{MANIFEST_HOOK_CATALOG}) {
+if (($ENV{MANIFEST_TEST_MODE} || '') eq '1'
+    && defined $ENV{MANIFEST_HOOK_CATALOG} && length $ENV{MANIFEST_HOOK_CATALOG}) {
     if (open(my $cf, '<', $ENV{MANIFEST_HOOK_CATALOG})) {
         local $/;
         my $t = <$cf>;
@@ -141,7 +142,8 @@ for my $q (@effective_list) {
     my $runner = {
         type    => 'process',
         command => $DISPATCHER,
-        args    => [$q],
+        args    => [$q, (defined $struct->{timeout_ms} && length $struct->{timeout_ms})
+                         ? "$struct->{timeout_ms}" : '60000'],
         enabled => JSON::PP::true,
     };
     if (defined $struct->{timeout_ms} && length $struct->{timeout_ms}) {

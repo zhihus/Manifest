@@ -31,6 +31,7 @@ cat >"$TMP/catalog.json" <<'JSON'
   "g/sleep":    { "handler": "sleep_handler.pl",   "contract": "allow" }
 }
 JSON
+export MANIFEST_TEST_MODE=1
 export MANIFEST_HOOK_CATALOG="$TMP/catalog.json"
 
 # dispatch HOOKID TIMEOUT_MS EVENT_JSON [FIXTURE_MODE] — run the real
@@ -111,6 +112,25 @@ else
   elapsed=$((end - start))
   [[ $rc -eq 124 ]] || { echo "FAIL timeout rc=$rc (want 124)"; fails=$((fails+1)); }
   [[ $elapsed -lt 5 ]] || { echo "FAIL timeout took ${elapsed}s (child not killed)"; fails=$((fails+1)); }
+fi
+
+# --- 8. timeout also covers waitpid after the handler closes stdout ---
+start=$(date +%s)
+export MANIFEST_SLEEP_CLOSE_STDOUT=1
+if dispatch "g/sleep" 2000 "$EV_EMPTY"; then
+  echo "FAIL closed-stdout timeout should be non-zero"; fails=$((fails+1));
+else
+  rc=$?
+  end=$(date +%s)
+  elapsed=$((end - start))
+  [[ $rc -eq 124 ]] || { echo "FAIL closed-stdout timeout rc=$rc (want 124)"; fails=$((fails+1)); }
+  [[ $elapsed -lt 5 ]] || { echo "FAIL closed-stdout timeout took ${elapsed}s"; fails=$((fails+1)); }
+fi
+
+# --- 9. production mode ignores the test catalog extension ---
+unset MANIFEST_TEST_MODE
+if printf '%s' "$EV_EMPTY" | perl "$DISPATCH" "g/sleep" 60000 >/dev/null 2>&1; then
+  echo "FAIL production dispatcher accepted test-only catalog ID"; fails=$((fails+1));
 fi
 
 if [[ $fails -gt 0 ]]; then echo "test-hook-dispatch: $fails failure(s)"; exit 1; fi

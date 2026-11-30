@@ -26,5 +26,8 @@ $secs = 1 if $secs < 1;
     my $raw = <STDIN>;
 }
 
+if (($ENV{MANIFEST_SLEEP_CLOSE_STDOUT} || '') eq '1') {
+    close STDOUT; # exercise the dispatcher's waitpid deadline, not its read deadline
+}
 POSIX::sleep($secs);
 exit 0;

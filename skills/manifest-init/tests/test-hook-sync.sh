@@ -36,6 +36,7 @@ cat >"$TMP/catalog.json" <<'JSON'
   "g/h1": { "handler": "fixture_handler.pl", "contract": "allow" }
 }
 JSON
+export MANIFEST_TEST_MODE=1
 export MANIFEST_HOOK_CATALOG="$TMP/catalog.json"
 
 run(){ perl "$SYNC" "$1/.manifest/manifest.yaml" "$1/.zcode/config.json"; }

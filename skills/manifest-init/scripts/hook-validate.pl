@@ -204,9 +204,12 @@ for my $raw (split /\n/, $text) {
             push @parse_errors, "PARSE_ERROR: hook '$key' outside any group";
             next;
         }
+        if (exists $groups{$cur_group}{hooks}{$key}) {
+            push @parse_errors, "DUPLICATE_ID: hook id '$key' is declared more than once in group '$cur_group'";
+        }
         $cur_hook = $key;
         $in_dep_block = 0;
-        $groups{$cur_group}{hooks}{$cur_hook} = {
+        $groups{$cur_group}{hooks}{$cur_hook} ||= {
             enabled => 0,
             enabled_raw => undef,
             event => undef,

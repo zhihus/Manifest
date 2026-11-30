@@ -35,6 +35,7 @@ use warnings;
 use JSON::PP ();
 use File::Spec ();
 use POSIX ();
+use Time::HiRes qw(alarm);
 use IPC::Open2 ();
 
 # ---------------------------------------------------------------------------
@@ -102,7 +103,7 @@ my $TIMEOUT_MARGIN_MS = 1000;
 # Usage: manifest-hook-dispatch.pl <hook-id> [timeout-ms]
 # ---------------------------------------------------------------------------
 my $hook_id = $ARGV[0];
-my $timeout_ms = $ARGV[1] || $DEFAULT_TIMEOUT_MS;
+my $timeout_ms = defined $ARGV[1] ? $ARGV[1] : $DEFAULT_TIMEOUT_MS;
 
 sub die_fail {
     my ($code, $msg) = @_;
@@ -124,7 +125,7 @@ sub is_valid_hook_id {
 }
 
 # ---------------------------------------------------------------------------
-# Optional extension catalog (test/development only).
+# Optional extension catalog (explicit test mode only).
 #
 # If MANIFEST_HOOK_CATALOG points at a JSON file, its entries are merged into
 # the production catalog. The file maps "<group>/<hook>" to
@@ -133,7 +134,8 @@ sub is_valid_hook_id {
 # to register a fixture handler (e.g. the timeout fixture) and exercise real
 # dispatcher code paths.
 # ---------------------------------------------------------------------------
-if (defined $ENV{MANIFEST_HOOK_CATALOG} && length $ENV{MANIFEST_HOOK_CATALOG}) {
+if (($ENV{MANIFEST_TEST_MODE} || '') eq '1'
+    && defined $ENV{MANIFEST_HOOK_CATALOG} && length $ENV{MANIFEST_HOOK_CATALOG}) {
     if (open(my $cf, '<', $ENV{MANIFEST_HOOK_CATALOG})) {
         local $/;
         my $t = <$cf>;
@@ -228,10 +230,11 @@ my $event;
 
 # Child timeout: aligned with the ZCode timeout, minus a safety margin so the
 # dispatcher can terminate the child and return before ZCode kills us.
-my $child_timeout_ms = $timeout_ms - $TIMEOUT_MARGIN_MS;
-$child_timeout_ms = 1000 if $child_timeout_ms < 1000;
-my $timeout_sec = int($child_timeout_ms / 1000);
-$timeout_sec = 1 if $timeout_sec < 1;
+my $margin_ms = int($timeout_ms / 10);
+$margin_ms = $TIMEOUT_MARGIN_MS if $margin_ms > $TIMEOUT_MARGIN_MS;
+$margin_ms = 1 if $margin_ms < 1;
+my $child_timeout_ms = $timeout_ms - $margin_ms;
+$child_timeout_ms = 1 if $child_timeout_ms < 1;
 
 my $perl = $^X;    # current perl interpreter
 
@@ -261,17 +264,18 @@ if (!$child_pid) {
 }
 close $in_fh;
 
-# Read all of the child's stdout, enforcing the timeout. If the child hangs,
-# the alarm fires, the handler is killed, the pipe closes, and the read
-# returns whatever was buffered.
-alarm($timeout_sec);
+# Keep the high-resolution deadline active through BOTH stdout collection and
+# child reaping. A handler may close stdout and continue running; disabling the
+# deadline before waitpid would allow that handler to hang the dispatcher.
+alarm($child_timeout_ms / 1000);
 my $out = do { local $/; <$out_fh> };
 $out = '' unless defined $out;
-alarm(0);
 close $out_fh;
 
-# Reap the child; $? now holds its wait status.
+# Reap the child while the same deadline is still armed. The timeout signal
+# kills the direct child; waitpid then collects its exit status.
 waitpid($child_pid, 0);
+alarm(0);
 
 my $exit_code;
 if ($timed_out) {

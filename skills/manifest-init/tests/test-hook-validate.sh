@@ -162,6 +162,27 @@ if out=$(run "$TMP/dup" 2>&1); then echo "FAIL dup accepted"; fails=$((fails+1))
   echo "$out" | grep -q 'DUPLICATE_ID' || { echo "FAIL dup code"; fails=$((fails+1)); }
 fi
 
+# --- duplicate hook ID in the SAME group -> validation fails ---
+mk_fix "$TMP/dupsame"
+cat >"$TMP/dupsame/.manifest/manifest.yaml" <<'YAML'
+hooks:
+  groups:
+    a:
+      enabled: true
+      hooks:
+        h1:
+          enabled: true
+          event: PreToolUse
+          depends_on: []
+        h1:
+          enabled: false
+          event: PostToolUse
+          depends_on: []
+YAML
+if out=$(run "$TMP/dupsame" 2>&1); then echo "FAIL dupsame accepted"; fails=$((fails+1)); else
+  echo "$out" | grep -q 'DUPLICATE_ID' || { echo "FAIL dupsame code"; fails=$((fails+1)); }
+fi
+
 # --- missing group reference -> validation fails ---
 mk_fix "$TMP/mgroup"
 cat >"$TMP/mgroup/.manifest/manifest.yaml" <<'YAML'
