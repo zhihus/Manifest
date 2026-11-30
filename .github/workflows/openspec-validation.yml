@@ -87,12 +87,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not set WSL2 as the default version: $LASTEXITCODE" }
           wsl.exe --install --web-download -d Ubuntu --no-launch
           if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu installation failed: $LASTEXITCODE" }
-          $package = Get-AppxPackage | Where-Object { $_.Name -like "CanonicalGroupLimited.Ubuntu*" } | Select-Object -First 1
-          if (-not $package) { throw "Ubuntu WSL application package was not found" }
-          $launcher = Join-Path $package.InstallLocation "ubuntu.exe"
-          if (-not (Test-Path $launcher)) { throw "Ubuntu launcher not found: $launcher" }
-          & $launcher install --root
-          if ($LASTEXITCODE -ne 0) { throw "Ubuntu first-run initialization failed: $LASTEXITCODE" }
           $distros = wsl.exe --list --quiet
           if (-not ($distros -match "Ubuntu")) { throw "Ubuntu WSL distribution is not registered" }
           wsl.exe --distribution Ubuntu --user root --exec bash -lc "id -u"
