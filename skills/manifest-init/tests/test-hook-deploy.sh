@@ -306,7 +306,7 @@ if [[ "$SKIP_UNREADABLE_TEST" -eq 0 ]]; then
     "$UNREADABLE_PROJECT/.zcode/config.json" 2>&1) && unreadable_rc=0 || unreadable_rc=$?
   chmod 600 "$UNREADABLE_SKILL/hook-dispatch/project_context.pl"
   [[ $unreadable_rc -ne 0 ]] || { echo "FAIL unreadable handler source did not abort"; fails=$((fails+1)); }
-  echo "$unreadable_out" | grep -q 'DEPLOY_FAILED: cannot copy handler root' \
+  echo "$unreadable_out" | grep -q 'DEPLOY_FAILED: cannot deploy approved handlers' \
     || { echo "FAIL unreadable handler source did not report deployment failure: [$unreadable_out]"; fails=$((fails+1)); }
   [[ ! -f "$UNREADABLE_PROJECT/.zcode/config.json" ]] \
     || { echo "FAIL config written after incomplete handler deployment"; fails=$((fails+1)); }
