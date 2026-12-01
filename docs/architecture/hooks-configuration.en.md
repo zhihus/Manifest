@@ -12,7 +12,7 @@ This document defines the target configuration, dependency, installation, and ex
 
 Manifest remains a `doc` project: rules and configuration are specified here; local installation, synchronization, and validation scripts execute them in connected projects.
 
-**Implementation status at this revision:** deployment of the project-local dispatcher, catalog, and approved handler root into `.zcode/hooks/`, generation of a runnable cross-platform entry in `.zcode/config.json`, and synchronization/automated checks for this deployment path are implemented. The complete group and DAG dependency model described in Sections 3–5 must not be considered implemented merely because this deployment path exists. Full GUI lifecycle verification in ZCode 4.0.0 (Trust, `/reload`, `SessionStart`, and `PreToolUse`) remains a separate outstanding confirmation.
+**Implementation status:** the project-local dispatcher, catalog, and only catalog-registered production handlers are deployed into `.zcode/hooks/`; synchronization and cross-platform launch are covered by automated tests. The complete group and DAG dependency model in Sections 3–5 remains separate work. The real ZCode 4.0.0 runtime has been checked through the built-in Trust CLI and app-server: Trust, SessionStart, and PreToolUse allow/deny. ZCode 4.0.0 has no `/reload` command; a new session reloads the configuration. The runtime deny scenario must be repeated after the protocol correction.
 
 ## 2. Terms and required status
 
@@ -148,7 +148,7 @@ The installer must:
 
 ZCode supports local process/shell runners, events such as `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, and `Stop`, and per-hook enablement. Hook configuration is captured at session start. `PreToolUse` supports an explicit deny decision; hook failure behavior is configurable through `onError`.
 
-Current ZCode documentation confirms workspace hooks in `.zcode/config.json` and `zcode.json`; new or modified workspace hooks require manual Trust and do not run before approval. A session reads hook configuration at startup; changes apply after a new session or `/reload`. This documents the supported contract, not compatibility of every installed client version: verify it in Settings → Hooks before installation. If the target version does not support workspace hooks, use plugin hooks as a separate adapter without changing Manifest's configuration model.
+Current ZCode documentation confirms workspace hooks in `.zcode/config.json` and `zcode.json`; new or modified workspace hooks require manual Trust and do not run before approval. A session reads hook configuration at startup; changes apply after a new session or a reload command when the client version provides one. ZCode 4.0.0 does not expose `/reload`, so open a new session to apply hook changes. This is a version-specific client limitation, not a blocker for hook execution. If the target version does not support workspace hooks, use plugin hooks as a separate adapter without changing Manifest's configuration model.
 
 ZCode contract source: https://zcode.z.ai/en/docs/hooks  
 Compatibility must be tested against the actually installed ZCode version before implementation is approved.

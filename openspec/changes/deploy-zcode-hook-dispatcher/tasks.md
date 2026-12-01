@@ -25,25 +25,30 @@
 
 - [x] FR 4.1 Run the complete relevant test suite on Windows and Linux; run OpenSpec validation and repository CI checks. Fix all failures and any documentation/code mismatches before marking complete. Stop when all tests pass on both operating systems and OpenSpec validation reports no errors.
   Maps to scenarios: Re-sync is idempotent; Generated config uses the project template variable
-- [ ] FR 4.2 Repeat the FR 5.3 runtime verification on an installed ZCode 4.0.0: Trust approval, `/reload`, SessionStart execution, and PreToolUse allow/deny. Record the exact version and observed results. If GUI verification is impossible, explicitly record the blockage. Do NOT mark this task complete without actual runtime confirmation. Stop when the runtime results are recorded (success or an explicit, documented blockage).
+- [ ] FR 4.2 Verify the complete hook lifecycle in the installed ZCode 4.0.0 runtime: Trust approval, SessionStart, and PreToolUse allow/deny. Record the exact version and observed results. ZCode 4.0.0 does not provide `/reload`; use a new app-server session to verify that the generated configuration is loaded. Do NOT mark complete without observing the actual ZCode events and tool decisions.
   Maps to scenarios: Install deploys the dispatcher into the project; Unix entry point launches the dispatcher; Windows entry point launches the dispatcher
 
-  **BLOCKAGE (recorded 2026-11-30).** Runtime verification was NOT performed and
-  this task is intentionally left unchecked. ZCode 4.0.0 is installed at
-  `C:\Program Files\ZCode` (version confirmed as `4.0.0` from `app.asar`). The
-  FR 5.3 procedure requires the desktop GUI, which this agent cannot drive: the
-  Trust review lives in Settings → Hooks, `/reload` is an interactive client
-  command, and SessionStart / PreToolUse allow/deny are observed inside a live
-  ZCode session. No supported non-interactive interface was found for Trust
-  approval or session reload. Per the task's own rule and the requester's
-  instruction, FR 5.3 is not marked complete without real runtime confirmation.
-  Non-GUI evidence obtained instead (recorded here as partial, not as FR 5.3
-  completion): the deployment and launch tests (`test-hook-deploy.sh`) exercise
-  the real dispatcher and the real handlers directly on both Windows and Linux
-  (SessionStart allow exit 0; PreToolUse safe allow exit 0; PreToolUse protected
-  deny exit 2 with the deny JSON), and the generated configuration uses the
-  `${ZCODE_PROJECT_DIR}` entry point. What remains unverified is ZCode's own
-  Trust/reload gate and its in-session hook invocation, which require the GUI.
+  **Runtime evidence (2026-12-01; before the protocol correction below).**
+  - ZCode `4.0.0.10870`, CLI `0.18.0`.
+  - Trust: `zcode hooks trust grant` returned
+    `workspace_hooks_trusted_persistent`; exactly two Manifest hooks were
+    discovered and trusted.
+  - SessionStart: app-server session emitted `session_start_hooks`; the
+    `session/project_context` handler completed successfully.
+  - PreToolUse allow: a real Write to `temp/fr42/evidence/allow.txt` completed.
+  - PreToolUse deny: a real Write to `temp/fr42/evidence/manifest.yaml` was
+    blocked and the target was not created. The initial implementation returned
+    exit 2, so ZCode surfaced a generic hook error rather than the handler's
+    explicit denial reason.
+  - CLI `zcode --prompt` disables workspace hooks in this version; app-server
+    is the supported tested runtime path.
+  - ZCode 4.0.0 has no `/reload` command. The app-server test used a new
+    session, which is the version-appropriate configuration refresh mechanism.
+
+  **Required retest after the protocol correction:** repeat PreToolUse allow
+  and deny through app-server and confirm that deny is returned as a structured
+  permission decision with the explicit reason, not as a generic hook error.
+  Keep this task unchecked until that retest passes.
 
 
 ## 5. Defects found and fixed during implementation
@@ -84,4 +89,19 @@ deployment path under test):
 
 ## Acceptance gate
 
-Do not mark this change complete until all tasks above are checked, the deployment and launch tests actually ran successfully on both operating systems, no user-owned ZCode entries are changed, FR 4.2 has a recorded runtime result (or an explicit documented blockage), and the final diff contains no secrets or temporary/local artifacts.
+Do not mark this change complete until all tasks above are checked, the deployment and launch tests pass on Windows and Linux, no user-owned ZCode entries are changed, FR 4.2 has successful post-fix runtime evidence from ZCode 4.0.0, and the final diff contains no secrets or temporary/local artifacts.
+
+## 6. Runtime/deployment findings fixed after live verification
+
+- **Test fixtures leaked into consumer projects.** The synchronizer recursively
+  copied the entire source handler directory, including `fixture_handler.pl`
+  and `sleep_handler.pl`. Deployment now copies only handler basenames listed
+  in the production catalog. Re-sync removes only unchanged copies of those two
+  known legacy fixtures and preserves unrelated files in the project-local
+  handler directory.
+- **Structured deny was reported as a generic hook error.** The write guard
+  emitted the correct `permissionDecision: deny` JSON but exited 2. ZCode 4.0.0
+  treats a non-zero hook exit as execution failure and applies `onError: deny`,
+  hiding the explicit policy reason. The handler now exits 0 with the structured
+  deny payload; non-zero remains reserved for execution errors. Tests assert
+  both the decision and the reason.

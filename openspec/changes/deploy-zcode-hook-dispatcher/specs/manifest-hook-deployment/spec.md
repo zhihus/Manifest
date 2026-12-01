@@ -5,7 +5,7 @@
 Make the Manifest hook dispatcher deployable and launchable in ZCode: a
 self-contained project-local deployment, a genuinely resolvable launch path,
 cross-platform entry points, a complete skill package, and robust ownership
-detection — so generated hooks actually run after Trust and `/reload`.
+detection — so generated hooks actually run after Trust and the next session start (or a supported reload).
 
 ## ADDED Requirements
 
@@ -102,6 +102,22 @@ installer and synchronizer can locate them as siblings.
 - WHEN the skill package is inspected
 - THEN it contains the dispatcher, `hook-dispatch/`, `hook-catalog.json`, `hook-sync.pl`, `hook-validate.pl`, and `hook-migrate.pl`
 - AND SKILL.md's Package section lists them
+
+### Requirement: Explicit PreToolUse denial protocol
+
+A policy denial from a PreToolUse handler MUST be returned as a successful
+process-hook response (exit code 0) containing
+`hookSpecificOutput.permissionDecision = "deny"` and a human-readable
+`permissionDecisionReason`. A non-zero process exit is an execution error and
+may trigger the configured `onError` fallback; it MUST NOT be used as the
+normal policy-denial signal.
+
+#### Scenario: Protected Manifest configuration write is denied
+
+- WHEN a Write or Edit hook targets `manifest.yaml` or
+  `manifest.yaml.checksum`
+- THEN the handler returns a valid PreToolUse deny payload with exit code 0
+- AND ZCode blocks the tool call while preserving the explicit denial reason
 
 ### Requirement: Robust ownership detection
 
