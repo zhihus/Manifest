@@ -280,6 +280,10 @@ sub is_dispatcher_command {
     # entry points on either OS). The ${ZCODE_PROJECT_DIR} prefix is stripped
     # by the path removal below.
     my $base = $cmd;
+    # Windows command paths may use backslashes even when the synchronizer
+    # itself runs under a POSIX-compatible Perl. Normalize separators before
+    # extracting the basename so ownership is OS-independent.
+    $base =~ s{\\}{/}g;
     $base =~ s{.*/}{};
     # Strip a .pl or .cmd entry-point extension so the project-local entry
     # points (manifest-hook-dispatch, .pl, .cmd) all reduce to the dispatcher
