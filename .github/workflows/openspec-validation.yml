@@ -73,6 +73,7 @@ jobs:
           bash skills/manifest-init/tests/test-hook-sync.sh
           bash skills/manifest-init/tests/test-hook-protocol.sh
           bash skills/manifest-init/tests/test-hook-dispatch.sh
+          bash skills/manifest-init/tests/test-hook-deploy.sh
         shell: bash
 
       - name: Validate current integrated workflow change
@@ -116,6 +117,6 @@ jobs:
           $drive = $workspace.Substring(0, 1).ToLowerInvariant()
           $relative = $workspace.Substring(3).Replace([string][char]92, '/')
           $linuxWorkspace = "/mnt/$drive/$relative"
-          $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh && bash skills/manifest-init/tests/test-hook-validate.sh && bash skills/manifest-init/tests/test-hook-migrate.sh && bash skills/manifest-init/tests/test-hook-sync.sh && bash skills/manifest-init/tests/test-hook-protocol.sh && bash skills/manifest-init/tests/test-hook-dispatch.sh"
+          $command = "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y git perl python3 && cd '$linuxWorkspace' && bash scripts/test-manifest-init.sh && bash scripts/test-todoing-runbook.sh && bash skills/manifest-init/tests/test-hook-validate.sh && bash skills/manifest-init/tests/test-hook-migrate.sh && bash skills/manifest-init/tests/test-hook-sync.sh && bash skills/manifest-init/tests/test-hook-protocol.sh && bash skills/manifest-init/tests/test-hook-dispatch.sh && bash skills/manifest-init/tests/test-hook-deploy.sh"
           wsl.exe --distribution ManifestUbuntu --user root --exec bash -lc $command
           if ($LASTEXITCODE -ne 0) { throw "WSL Ubuntu regression tests failed: $LASTEXITCODE" }

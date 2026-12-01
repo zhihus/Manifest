@@ -8,9 +8,11 @@
 
 ## 1. Purpose
 
-This document defines the configuration, dependency, installation, and execution model for Manifest hooks in ZCode. It is an architecture decision, not a claim that hooks have already been implemented.
+This document defines the target configuration, dependency, installation, and execution model for Manifest hooks in ZCode. It records architecture decisions and distinguishes implemented functionality from the parts still being designed.
 
-Manifest remains a `doc` project: rules and configuration are specified here; local installer and validation scripts execute them in connected projects.
+Manifest remains a `doc` project: rules and configuration are specified here; local installation, synchronization, and validation scripts execute them in connected projects.
+
+**Implementation status:** the project-local dispatcher, catalog, and only catalog-registered production handlers are deployed into `.zcode/hooks/`; synchronization and cross-platform launch are covered by automated tests. The complete group and DAG dependency model in Sections 3–5 remains separate work. The real ZCode 4.0.0 runtime has been checked through the built-in Trust CLI and app-server: Trust, SessionStart, and PreToolUse allow/deny. ZCode 4.0.0 has no `/reload` command; a new session reloads the configuration. The runtime deny scenario must be repeated after the protocol correction.
 
 ## 2. Terms and required status
 
@@ -119,11 +121,24 @@ Components:
 3. **Hook scripts** — small, separate check scripts. They do not keep duplicate settings and receive event context through ZCode JSON stdin.
 4. **ZCode Hooks** — invokes installed scripts on events.
 
+**Placement and launch.** During project init/update the synchronizer deploys
+the dispatcher, its approved handler root (`hook-dispatch/`), and the catalog
+(`hook-catalog.json`) into the project's `.zcode/hooks/` directory. Each
+project becomes self-contained for hooks: the dispatcher locates itself
+(`__FILE__`) and finds its sibling `hook-dispatch/` and `hook-catalog.json`
+without any `PATH` lookup. The generated entry references the dispatcher through
+the ZCode template variable `${ZCODE_PROJECT_DIR}` (for example,
+`${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch`), which ZCode expands
+at hook-run time. This is a genuinely resolvable, non machine-dependent path:
+no bare `PATH` command and no hardcoded absolute path. The entry points are
+cross-platform: on Unix the Perl dispatcher itself with a shebang and the
+executable bit; on Windows a `.cmd` wrapper that invokes the Perl dispatcher.
+
 No persistent background process is required. Synchronization runs during project init/update and on explicit request; configuration changes take effect in a new ZCode session or after a supported reload command.
 
 The installer must:
 - preserve hooks not managed by Manifest;
-- modify/delete only entries managed by Manifest. Ownership is determined solely by the supported process-runner data: the fixed dispatcher command (`manifest-hook-dispatch`) plus the dedicated stable hook-ID argument (`<group>/<hook>`). No custom metadata fields are added to the ZCode configuration; a partial or ambiguous ownership match is an abort with no write;
+- modify/delete only entries managed by Manifest. Ownership is determined solely by the supported process-runner data: the dispatcher command basename (`manifest-hook-dispatch`, regardless of path and `.pl`/`.cmd` extension) plus the dedicated stable hook-ID argument (`<group>/<hook>`). No custom metadata fields are added to the ZCode configuration; a partial or ambiguous ownership match is an abort with no write;
 - be idempotent;
 - verify writes and report conflicts;
 - never enable a hook whose dependencies are ineffective;
@@ -133,7 +148,7 @@ The installer must:
 
 ZCode supports local process/shell runners, events such as `SessionStart`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, and `Stop`, and per-hook enablement. Hook configuration is captured at session start. `PreToolUse` supports an explicit deny decision; hook failure behavior is configurable through `onError`.
 
-Current ZCode documentation confirms workspace hooks in `.zcode/config.json` and `zcode.json`; new or modified workspace hooks require manual Trust and do not run before approval. A session reads hook configuration at startup; changes apply after a new session or `/reload`. This documents the supported contract, not compatibility of every installed client version: verify it in Settings → Hooks before installation. If the target version does not support workspace hooks, use plugin hooks as a separate adapter without changing Manifest's configuration model.
+Current ZCode documentation confirms workspace hooks in `.zcode/config.json` and `zcode.json`; new or modified workspace hooks require manual Trust and do not run before approval. A session reads hook configuration at startup; changes apply after a new session or a reload command when the client version provides one. ZCode 4.0.0 does not expose `/reload`, so open a new session to apply hook changes. This is a version-specific client limitation, not a blocker for hook execution. If the target version does not support workspace hooks, use plugin hooks as a separate adapter without changing Manifest's configuration model.
 
 ZCode contract source: https://zcode.z.ai/en/docs/hooks  
 Compatibility must be tested against the actually installed ZCode version before implementation is approved.
@@ -154,13 +169,13 @@ Every failure must include the hook ID, exact reason, and corrective action. Sil
 
 This document defines the model, but does not approve a complete final hook catalog or immediate installation in projects.
 
-Before implementing executable handlers:
+To consider the target model fully implemented, the remaining work is:
 1. inventory real Manifest workflows and available ZCode events;
-2. approve the hook catalog, including inputs, outcomes, and tests;
-3. build and validate the dependency DAG;
+2. approve the complete hook catalog, including inputs, outcomes, and tests;
+3. implement and validate DAG dependencies and effective-state evaluation;
 4. approve default values;
-5. verify workspace hooks and Trust behavior in the installed ZCode version;
-6. implement the validator and synchronizer separately from policy handlers.
+5. complete workspace-hook verification in the installed ZCode version, including Trust and execution in a live session;
+6. confirm validator, synchronizer, and policy behavior through automated tests and runtime verification.
 
 Architecture acceptance criteria:
 - every hook has a unique ID and purpose;

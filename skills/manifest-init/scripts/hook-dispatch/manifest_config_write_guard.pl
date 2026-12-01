@@ -3,13 +3,13 @@
 #
 # Contract (approved):
 #   * Input:  ZCode PreToolUse event JSON on stdin.
-#   * Policy: deny (exit 2) when the tool call would modify the Manifest
+#   * Policy: deny (exit 0 with protocol JSON) when the tool call would modify the Manifest
 #             configuration files (.manifest/manifest.yaml or its checksum).
-#             Allow (exit 0) otherwise.
+#             Allow (exit 0 with empty stdout) otherwise.
 #   * Output: empty stdout on allow; on deny, a protocol JSON object with
-#             hookSpecificOutput.permissionDecision = "deny" (and exit 2).
-#   * Failure: any unexpected error exits non-zero (not 2); for a blocking
-#             hook, ZCode onError:"deny" then denies the operation.
+#             hookSpecificOutput.permissionDecision = "deny" (exit 0).
+#   * Failure: any unexpected error exits non-zero; for a blocking hook,
+#             ZCode onError:"deny" then denies the operation.
 #
 # Core modules only (JSON::PP). No shell. Stdout is the sole protocol channel;
 # diagnostics go to stderr.
@@ -43,8 +43,11 @@ sub deny {
             permissionDecisionReason => $reason,
         },
     };
+    # ZCode treats a non-zero hook exit as execution failure and applies the
+    # generic onError fallback, hiding this policy reason. An explicit deny is
+    # a successful protocol response: the deny decision is carried in stdout.
     print JSON::PP->new->canonical(1)->utf8(0)->encode($out), "\n";
-    exit 2;
+    exit 0;
 }
 
 # Read the event JSON from stdin.

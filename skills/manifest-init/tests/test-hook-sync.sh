@@ -13,6 +13,15 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd); SYNC=$ROOT/scripts/hook-sync.pl
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; fails=0
 
+# The generated command references the project-local dispatcher through the
+# ZCode template variable ${ZCODE_PROJECT_DIR}. The synchronizer selects the
+# entry-point form by host OS (mirroring its $^O / $ENV{OS} detection): the
+# .cmd wrapper on Windows, the extension-less Perl entry point elsewhere.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) EXPECTED_DISPATCHER='${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch.cmd' ;;
+  *)                    EXPECTED_DISPATCHER='${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch' ;;
+esac
+
 # The synchronizer's catalog gate (fix #5) rejects any effective hook ID that
 # is not in the approved handler catalog. The production catalog
 # (hook-catalog.json) contains only real handlers; the test fixture hook IDs
@@ -130,7 +139,7 @@ echo "$out" | grep -q '"status":"ok"' || { echo "FAIL happy status"; fails=$((fa
 [[ -f "$TMP/happy/.zcode/config.json" ]] || { echo "FAIL happy config not created"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/happy/.zcode/config.json" hooks.enabled)" == "true" ]] || { echo "FAIL happy enabled not true"; fails=$((fails+1)); }
 # events is an object keyed by event name
-[[ "$(jget "$TMP/happy/.zcode/config.json" hooks.events.SessionStart.0.hooks.0.command)" == "manifest-hook-dispatch" ]] || { echo "FAIL happy command"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/happy/.zcode/config.json" hooks.events.SessionStart.0.hooks.0.command)" == "$EXPECTED_DISPATCHER" ]] || { echo "FAIL happy command"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/happy/.zcode/config.json" hooks.events.SessionStart.0.hooks.0.args.0)" == "session/project_context" ]] || { echo "FAIL happy hook id arg"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/happy/.zcode/config.json" hooks.events.SessionStart.0.hooks.0.type)" == "process" ]] || { echo "FAIL happy type"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/happy/.zcode/config.json" hooks.events.PreToolUse.0.matcher)" == "Write|Edit" ]] || { echo "FAIL happy matcher"; fails=$((fails+1)); }

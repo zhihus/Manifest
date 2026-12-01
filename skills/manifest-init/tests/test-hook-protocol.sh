@@ -14,6 +14,14 @@ FIX=$ROOT/tests/fixtures/hook-protocol
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; fails=0
 run(){ perl "$SYNC" "$1/.manifest/manifest.yaml" "$1/.zcode/config.json"; }
 
+# Host OS detection, mirroring the synchronizer: the generated command uses the
+# project-local dispatcher through ${ZCODE_PROJECT_DIR}, with the OS-appropriate
+# entry-point extension (.cmd on Windows, extension-less elsewhere).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) DISPATCHER_CMD='${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch.cmd' ;;
+  *)                    DISPATCHER_CMD='${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch' ;;
+esac
+
 # jget FILE PATH — print the value at dotted PATH (hash keys / array
 # indices): scalars raw (strings unquoted, booleans as true/false),
 # objects/arrays as canonical JSON. Exits 2 when PATH does not exist.
@@ -100,12 +108,12 @@ out=$(run "$TMP/blocking") || { echo "FAIL blocking exit"; fails=$((fails+1)); }
 echo "$out" | grep -q '"status":"ok"' || { echo "FAIL blocking status"; fails=$((fails+1)); }
 [[ -f "$TMP/blocking/.zcode/config.json" ]] || { echo "FAIL blocking config not created"; fails=$((fails+1)); }
 gen_runner=$(jrunner "$TMP/blocking/.zcode/config.json" "write_guard/manifest_config_write_guard") || { echo "FAIL blocking runner not found"; fails=$((fails+1)); }
-want_runner=$(jcanon "$FIX/blocking-entry.json") || { echo "FAIL blocking fixture unreadable"; fails=$((fails+1)); }
+want_runner=$(jcanon "$FIX/blocking-entry.json" | sed "s|__DISPATCHER_CMD__|$DISPATCHER_CMD|") || { echo "FAIL blocking fixture unreadable"; fails=$((fails+1)); }
 [[ "$gen_runner" == "$want_runner" ]] || { echo "FAIL blocking runner mismatch"; echo "  got:  $gen_runner"; echo "  want: $want_runner"; fails=$((fails+1)); }
 # The runner sits under the PreToolUse event with the matcher preserved.
 [[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.matcher")" == "Write|Edit" ]] || { echo "FAIL blocking matcher"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.onError")" == "deny" ]] || { echo "FAIL blocking onError"; fails=$((fails+1)); }
-[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.command")" == "manifest-hook-dispatch" ]] || { echo "FAIL blocking command"; fails=$((fails+1)); }
+[[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.command")" == "$DISPATCHER_CMD" ]] || { echo "FAIL blocking command"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.args.0")" == "write_guard/manifest_config_write_guard" ]] || { echo "FAIL blocking hook id arg"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/blocking/.zcode/config.json" "hooks.events.PreToolUse.0.hooks.0.type")" == "process" ]] || { echo "FAIL blocking type"; fails=$((fails+1)); }
 # No custom ownership properties may be present.
