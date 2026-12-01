@@ -43,8 +43,11 @@ sub deny {
             permissionDecisionReason => $reason,
         },
     };
+    # ZCode treats a non-zero hook exit as execution failure and applies the
+    # generic onError fallback, hiding this policy reason. An explicit deny is
+    # a successful protocol response: the deny decision is carried in stdout.
     print JSON::PP->new->canonical(1)->utf8(0)->encode($out), "\n";
-    exit 2;
+    exit 0;
 }
 
 # Read the event JSON from stdin.

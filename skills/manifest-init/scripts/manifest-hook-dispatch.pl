@@ -15,7 +15,9 @@
 #     interpolation (the handler is spawned directly, no shell involved);
 #   * enforce the configured timeout and reliably terminate the child on it;
 #   * capture the handler's stdout and validate it against the protocol;
-#   * propagate the handler exit status (0 = allow, 2 = deny, other = error).
+#   * propagate the handler exit status (0 = successful protocol response;
+#     non-zero = hook execution error). An explicit PreToolUse deny is encoded
+#     in hookSpecificOutput.permissionDecision and still exits 0.
 #
 # Fail-closed: unknown IDs, path traversal, handlers outside the approved root,
 # malformed input, malformed handler output, and unsupported handler
@@ -61,8 +63,11 @@ my $HOOK_ROOT = "$SCRIPT_DIR/hook-dispatch";
 # name (inside the approved root) plus the handler's declared contract.
 #
 # contract:
-#   "allow"  -> handler exits 0 (allow) or 2 (deny); any other exit is an error.
-#   "deny"   -> blocking PreToolUse handler; must exit 0 (allow) or 2 (deny).
+#   "allow"  -> handler returns a successful allow response (exit 0).
+#   "deny"   -> blocking PreToolUse handler; allow exits 0 with empty stdout,
+#               deny exits 0 with hookSpecificOutput.permissionDecision=deny.
+# Any non-zero exit is a hook execution error; onError:"deny" is the fail-closed
+# fallback, not the normal policy-denial protocol.
 #
 # Only hooks with a concrete input contract, policy, and executable test are
 # listed here. This is the PRODUCTION catalog; it is intentionally small and

@@ -19,8 +19,8 @@
 #   * launch: the deployed dispatcher runs from a project path containing
 #     spaces and non-standard characters, resolving its sibling catalog and
 #     handler root without any PATH lookup — SessionStart allows (exit 0),
-#     PreToolUse allows (exit 0) on a safe path and denies (exit 2) on a
-#     protected path.
+#     PreToolUse allows (exit 0) on a safe path and returns a structured deny
+#     (exit 0 + permissionDecision=deny) on a protected path.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd); SYNC=$ROOT/scripts/hook-sync.pl
 TMP=$(mktemp -d); trap 'chmod -R u+w "$TMP" 2>/dev/null || true; rm -rf "$TMP"' EXIT; fails=0
@@ -114,7 +114,20 @@ for f in manifest-hook-dispatch manifest-hook-dispatch.pl manifest-hook-dispatch
          hook-dispatch/manifest_config_write_guard.pl; do
   [[ -f "$PROJ/.zcode/hooks/$f" ]] || { echo "FAIL deploy missing $f"; fails=$((fails+1)); }
 done
+for f in fixture_handler.pl sleep_handler.pl; do
+  [[ ! -e "$PROJ/.zcode/hooks/hook-dispatch/$f" ]] || { echo "FAIL test fixture leaked into deployment: $f"; fails=$((fails+1)); }
+done
 [[ -x "$PROJ/.zcode/hooks/manifest-hook-dispatch" ]] || { echo "FAIL unix entry not executable"; fails=$((fails+1)); }
+
+# Regression: clean only identical legacy fixture copies, preserve user files.
+cp "$ROOT/scripts/hook-dispatch/fixture_handler.pl" "$PROJ/.zcode/hooks/hook-dispatch/fixture_handler.pl"
+cp "$ROOT/scripts/hook-dispatch/sleep_handler.pl" "$PROJ/.zcode/hooks/hook-dispatch/sleep_handler.pl"
+printf 'user-owned extension\n' >"$PROJ/.zcode/hooks/hook-dispatch/local-extension.pl"
+run "$PROJ" >/dev/null || { echo "FAIL fixture cleanup resync"; fails=$((fails+1)); }
+for f in fixture_handler.pl sleep_handler.pl; do
+  [[ ! -e "$PROJ/.zcode/hooks/hook-dispatch/$f" ]] || { echo "FAIL stale test fixture not removed: $f"; fails=$((fails+1)); }
+done
+[[ -f "$PROJ/.zcode/hooks/hook-dispatch/local-extension.pl" ]] || { echo "FAIL unrelated local extension was removed"; fails=$((fails+1)); }
 
 # --- 2. generated command: ${ZCODE_PROJECT_DIR} form, OS-appropriate, no bare PATH ---
 cmd=$(jget "$PROJ/.zcode/config.json" hooks.events.SessionStart.0.hooks.0.command)
@@ -222,10 +235,11 @@ if [[ "$HOST_OS" == unix ]]; then
   launch_entry "$ENTRY" write_guard/manifest_config_write_guard "$EV_SAFE" || true
   [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL unix launch safe rc=$LAUNCH_RC"; fails=$((fails+1)); }
   [[ -z "$LAUNCH_OUT" ]] || { echo "FAIL unix launch safe stdout not empty"; fails=$((fails+1)); }
-  # 6c. PreToolUse protected -> deny (exit 2, deny JSON).
+  # 6c. PreToolUse protected -> structured deny (exit 0 + deny JSON).
   launch_entry "$ENTRY" write_guard/manifest_config_write_guard "$EV_PROTECTED" || true
-  [[ $LAUNCH_RC -eq 2 ]] || { echo "FAIL unix launch protected rc=$LAUNCH_RC (want 2)"; fails=$((fails+1)); }
+  [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL unix launch protected rc=$LAUNCH_RC (want 0)"; fails=$((fails+1)); }
   [[ "$LAUNCH_OUT" == *'"permissionDecision":"deny"'* ]] || { echo "FAIL unix launch deny JSON missing"; fails=$((fails+1)); }
+  [[ "$LAUNCH_OUT" == *'"permissionDecisionReason"'* ]] || { echo "FAIL unix launch deny reason missing"; fails=$((fails+1)); }
 else
   # Windows: the entry point is the .cmd wrapper. Windows has no shebang, so
   # ZCode launches a process hook through cmd.exe. The event is delivered to the
@@ -258,8 +272,9 @@ else
   [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL win launch SessionStart rc=$LAUNCH_RC out=[$LAUNCH_OUT]"; fails=$((fails+1)); }
   [[ "$LAUNCH_OUT" == *"Manifest project"* ]] || { echo "FAIL win launch SessionStart unexpected output: [$LAUNCH_OUT]"; fails=$((fails+1)); }
   launch_cmd write_guard/manifest_config_write_guard "$EV_PROTECTED" || true
-  [[ $LAUNCH_RC -eq 2 ]] || { echo "FAIL win launch protected rc=$LAUNCH_RC (want 2) out=[$LAUNCH_OUT]"; fails=$((fails+1)); }
+  [[ $LAUNCH_RC -eq 0 ]] || { echo "FAIL win launch protected rc=$LAUNCH_RC (want 0) out=[$LAUNCH_OUT]"; fails=$((fails+1)); }
   [[ "$LAUNCH_OUT" == *'"permissionDecision":"deny"'* ]] || { echo "FAIL win launch deny JSON missing: [$LAUNCH_OUT]"; fails=$((fails+1)); }
+  [[ "$LAUNCH_OUT" == *'"permissionDecisionReason"'* ]] || { echo "FAIL win launch deny reason missing: [$LAUNCH_OUT]"; fails=$((fails+1)); }
 fi
 
 # --- 7. no machine-dependent absolute path in the generated command ---

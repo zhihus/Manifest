@@ -628,16 +628,34 @@ sub deploy_dispatcher {
     abort(['DEPLOY_FAILED: cannot read ' . $catalog_src])
         unless defined $catalog_body;
     $catalog_body =~ s/\r\n/\n/g;
+    my $catalog_data = eval { JSON::PP->new->utf8(0)->decode($catalog_body) };
+    abort(['DEPLOY_FAILED: hook catalog is not a valid JSON object'])
+        unless defined $catalog_data && ref($catalog_data) eq 'HASH';
     write_if_changed($catalog_dst, $catalog_body)
         or abort(['DEPLOY_FAILED: cannot write ' . $catalog_dst]);
 
-    # Deploy the handler root (recursive, content-compared).
+    # Deploy ONLY handlers referenced by the production catalog. The source
+    # directory also contains test fixtures; recursively copying it would leak
+    # fixture_handler.pl and sleep_handler.pl into every consumer project.
+    my @approved_handlers;
+    my %seen_handler;
+    for my $id (sort keys %$catalog_data) {
+        my $entry = $catalog_data->{$id};
+        abort(['DEPLOY_FAILED: invalid catalog entry for ' . $id])
+            unless ref($entry) eq 'HASH'
+                && defined $entry->{handler}
+                && !ref($entry->{handler})
+                && length $entry->{handler}
+                && $entry->{handler} !~ m{[/\\]};
+        my $name = $entry->{handler};
+        abort(['DEPLOY_MISSING: catalog handler not found: ' . $name])
+            unless -f "$SCRIPT_DIR/hook-dispatch/$name";
+        push @approved_handlers, $name unless $seen_handler{$name}++;
+    }
     my $handler_src = "$SCRIPT_DIR/hook-dispatch";
     my $handler_dst = "$hooks_dir/hook-dispatch";
-    abort(['DEPLOY_MISSING: handler root not found: ' . $handler_src])
-        unless -d $handler_src;
-    copy_tree($handler_src, $handler_dst)
-        or abort(['DEPLOY_FAILED: cannot copy handler root to ' . $handler_dst]);
+    deploy_approved_handlers($handler_src, $handler_dst, \@approved_handlers)
+        or abort(['DEPLOY_FAILED: cannot deploy approved handlers to ' . $handler_dst]);
 }
 
 sub read_file {
@@ -672,43 +690,42 @@ sub write_if_changed {
     return 1;
 }
 
-sub copy_tree {
-    my ($src, $dst) = @_;
+sub deploy_approved_handlers {
+    my ($src, $dst, $names) = @_;
     unless (-d $dst) {
         mkdir($dst) or return 0;
     }
-    opendir(my $dh, $src) or return 0;
-    my @entries = readdir($dh);
-    closedir($dh);
-    for my $e (sort @entries) {
-        next if $e eq '.' || $e eq '..';
-        my $s = "$src/$e";
-        my $d = "$dst/$e";
-        if (-d $s) {
-            copy_tree($s, $d) or return 0;
-        } else {
-            my $content = read_file($s);
-            # A source file that cannot be read makes the deployment incomplete.
-            # Fail the whole copy so the caller aborts instead of reporting success
-            # with a partially deployed handler root.
-            return 0 unless defined $content;
-            # Normalize to LF so a Windows checkout of the skill does not deploy
-            # CRLF handlers into a project that may later run on Linux (the
-            # dispatcher and handlers are Perl, for which LF is correct on both
-            # operating systems).
-            $content =~ s/\r\n/\n/g;
-            if (-f $d) {
-                my $existing = read_file($d);
-                next if defined $existing && $existing eq $content;
-                # Remove the existing file before rewriting it so the
-                # overwrite works on Windows even when the destination is
-                # read-only (see write_if_changed).
-                unlink $d;
-            }
-            open(my $fh, '>:raw', $d) or return 0;
-            print {$fh} $content or do { close $fh; return 0; };
-            close $fh or return 0;
+
+    for my $name (@$names) {
+        return 0 unless defined $name && length $name && $name !~ m{[/\\]};
+        my $source = "$src/$name";
+        my $target = "$dst/$name";
+        return 0 unless -f $source;
+        my $content = read_file($source);
+        return 0 unless defined $content;
+        $content =~ s/\r\n/\n/g;
+        if (-f $target) {
+            my $existing = read_file($target);
+            next if defined $existing && $existing eq $content;
+            unlink $target or return 0;
         }
+        open(my $fh, '>:raw', $target) or return 0;
+        print {$fh} $content or do { close $fh; return 0; };
+        close $fh or return 0;
+    }
+
+    # Remove only unchanged copies of the two test fixtures leaked by older
+    # synchronizer versions. Preserve modified fixtures and all other files.
+    for my $fixture (qw(fixture_handler.pl sleep_handler.pl)) {
+        my $source = "$src/$fixture";
+        my $target = "$dst/$fixture";
+        next unless -f $source && -f $target;
+        my $source_content = read_file($source);
+        my $target_content = read_file($target);
+        next unless defined $source_content && defined $target_content;
+        $source_content =~ s/\r\n/\n/g;
+        $target_content =~ s/\r\n/\n/g;
+        unlink $target if $target_content eq $source_content;
     }
     return 1;
 }

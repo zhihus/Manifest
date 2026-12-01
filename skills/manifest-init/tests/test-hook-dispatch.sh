@@ -5,7 +5,7 @@
 #   * unknown handler ID          -> refused (non-zero, UNKNOWN_HOOK_ID);
 #   * malformed handler stdout    -> refused (non-zero, MALFORMED_OUTPUT);
 #   * plain-text / JSON-object    -> passed through unchanged (exit 0);
-#   * blocking handler protocol   -> deny JSON + exit 2 on protected path,
+#   * blocking handler protocol   -> deny JSON + exit 0 on protected path,
 #                                    empty stdout + exit 0 otherwise;
 #   * timeout                     -> child killed, dispatcher exits 124, and
 #                                    returns well before the child would finish
@@ -81,14 +81,15 @@ else
   echo "FAIL json_obj exit non-zero"; fails=$((fails+1));
 fi
 
-# --- 5. blocking handler protocol: protected path -> deny JSON + exit 2 ---
+# --- 5. blocking handler protocol: protected path -> structured deny + exit 0 ---
 if dispatch "write_guard/manifest_config_write_guard" 60000 "$EV_PROTECTED"; then
-  echo "FAIL blocking protected should deny (exit 2)"; fails=$((fails+1));
-else
-  rc=$?
-  [[ $rc -eq 2 ]] || { echo "FAIL blocking protected rc=$rc (want 2)"; fails=$((fails+1)); }
   [[ "$DISP_OUT" == *'"permissionDecision":"deny"'* ]] || { echo "FAIL blocking deny JSON missing: '$DISP_OUT'"; fails=$((fails+1)); }
   [[ "$DISP_OUT" == *'"hookEventName":"PreToolUse"'* ]] || { echo "FAIL blocking hookEventName missing"; fails=$((fails+1)); }
+  [[ "$DISP_OUT" == *'"permissionDecisionReason"'* ]] || { echo "FAIL blocking deny reason missing"; fails=$((fails+1)); }
+else
+  rc=$?
+  echo "FAIL blocking deny returned hook error rc=$rc (expected successful protocol response)"
+  fails=$((fails+1))
 fi
 
 # --- 6. blocking handler protocol: safe path -> allow (exit 0, empty stdout) ---
