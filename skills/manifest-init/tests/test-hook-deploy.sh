@@ -181,8 +181,8 @@ cat >"$TMP/own/.zcode/config.json" <<'JSON'
         { "type": "process", "command": "${ZCODE_PROJECT_DIR}/.zcode/hooks/manifest-hook-dispatch.cmd", "args": ["session/legacy"], "enabled": true }
       ] } ],
       "UserPromptSubmit": [ { "hooks": [
-        { "type": "process", "command": "C:\\\\proj\\\\.zcode\\\\hooks\\\\manifest-hook-dispatch.cmd", "args": ["session/backslash_cmd"], "enabled": true },
-        { "type": "process", "command": "C:\\\\proj\\\\.zcode\\\\hooks\\\\manifest-hook-dispatch.pl", "args": ["session/backslash_pl"], "enabled": true }
+        { "type": "process", "command": "C:\\proj\\.zcode\\hooks\\manifest-hook-dispatch.cmd", "args": ["session/backslash_cmd"], "enabled": true },
+        { "type": "process", "command": "C:\\proj\\.zcode\\hooks\\manifest-hook-dispatch.pl", "args": ["session/backslash_pl"], "enabled": true }
       ] } ]
     }
   }
@@ -190,7 +190,7 @@ cat >"$TMP/own/.zcode/config.json" <<'JSON'
 JSON
 out=$(run "$TMP/own") || { echo "FAIL own exit"; fails=$((fails+1)); }
 # Both project-local forms recognized as owned (legacy dropped, project_context kept).
-echo "$out" | grep -q '"removed":\\["session/backslash_cmd","session/backslash_pl","session/legacy"\\]' \\
+echo "$out" | grep -q '"removed":\["session/backslash_cmd","session/backslash_pl","session/legacy"\]' \
   || { echo "FAIL Windows backslash paths not recognized/removed: [$out]"; fails=$((fails+1)); }
 echo "$out" | grep -q '"unchanged":\["session/project_context"\]' || { echo "FAIL own project_context not recognized as owned"; fails=$((fails+1)); }
 [[ "$(jget "$TMP/own/.zcode/config.json" hooks.events.SessionEnd.0.hooks.0.command)" == "foreign-tool" ]] \
