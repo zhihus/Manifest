@@ -35,8 +35,8 @@
     discovered and trusted.
   - SessionStart: app-server session emitted `session_start_hooks`; the
     `session/project_context` handler completed successfully.
-  - PreToolUse allow: a real Write to `temp/fr42/evidence/allow.txt` completed.
-  - PreToolUse deny: a real Write to `temp/fr42/evidence/manifest.yaml` was
+  - PreToolUse allow: a real Write to a temporary allow-test target completed.
+  - PreToolUse deny: a real Write to a temporary protected-test target was
     blocked and the target was not created. The initial implementation returned
     exit 2, so ZCode surfaced a generic hook error rather than the handler's
     explicit denial reason.
