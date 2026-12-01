@@ -8,9 +8,11 @@
 
 ## 1. Purpose
 
-This document defines the configuration, dependency, installation, and execution model for Manifest hooks in ZCode. It is an architecture decision, not a claim that hooks have already been implemented.
+This document defines the target configuration, dependency, installation, and execution model for Manifest hooks in ZCode. It records architecture decisions and distinguishes implemented functionality from the parts still being designed.
 
-Manifest remains a `doc` project: rules and configuration are specified here; local installer and validation scripts execute them in connected projects.
+Manifest remains a `doc` project: rules and configuration are specified here; local installation, synchronization, and validation scripts execute them in connected projects.
+
+**Implementation status at this revision:** deployment of the project-local dispatcher, catalog, and approved handler root into `.zcode/hooks/`, generation of a runnable cross-platform entry in `.zcode/config.json`, and synchronization/automated checks for this deployment path are implemented. The complete group and DAG dependency model described in Sections 3–5 must not be considered implemented merely because this deployment path exists. Full GUI lifecycle verification in ZCode 4.0.0 (Trust, `/reload`, `SessionStart`, and `PreToolUse`) remains a separate outstanding confirmation.
 
 ## 2. Terms and required status
 
@@ -167,13 +169,13 @@ Every failure must include the hook ID, exact reason, and corrective action. Sil
 
 This document defines the model, but does not approve a complete final hook catalog or immediate installation in projects.
 
-Before implementing executable handlers:
+To consider the target model fully implemented, the remaining work is:
 1. inventory real Manifest workflows and available ZCode events;
-2. approve the hook catalog, including inputs, outcomes, and tests;
-3. build and validate the dependency DAG;
+2. approve the complete hook catalog, including inputs, outcomes, and tests;
+3. implement and validate DAG dependencies and effective-state evaluation;
 4. approve default values;
-5. verify workspace hooks and Trust behavior in the installed ZCode version;
-6. implement the validator and synchronizer separately from policy handlers.
+5. complete workspace-hook verification in the installed ZCode version, including Trust and execution in a live session;
+6. confirm validator, synchronizer, and policy behavior through automated tests and runtime verification.
 
 Architecture acceptance criteria:
 - every hook has a unique ID and purpose;
