@@ -216,6 +216,10 @@ restrictions with the same rights. Deferred security hardening is listed in
   paths are normalized (collapse of `.`/`..` and duplicate separators, `/` vs `\`
   separators), and any path leading outside the project — via `..`, a relative
   escape or a sibling prefix — is denied;
+- the project root is verified separately: every existing component from the
+  filesystem root down to the root (inclusive) must be a plain directory, not a
+  symlink/reparse point; an unverifiable or unsafe root denies writes
+  (fail closed), the same as a capability mismatch;
 - the target path is verified component by component (existing parent
   directories and the final file): a symlink/reparse point leading outside the
   project or to a protected file denies the write; if a component cannot be

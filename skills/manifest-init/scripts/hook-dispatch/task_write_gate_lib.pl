@@ -278,6 +278,46 @@ sub resolve_project_root {
     return '';
 }
 
+# verify_project_root(PROJECT_CANON) -> (ok, reason)
+# Walks every existing component of the project root from the filesystem root
+# down, rejecting any component that is a symbolic link or reparse point.
+# A component that is missing, unreadable or not a directory cannot be
+# verified and is a denial. Callers must not trust the project root until
+# this returns ok.
+sub verify_project_root {
+    my ($project_canon) = @_;
+    return (0, 'missing') unless defined $project_canon && length $project_canon;
+
+    my $abs = $project_canon;
+    $abs =~ s{\\}{/}g;
+    my ($prefix, $rest);
+    if ($abs =~ m{\A([A-Za-z]:)/(.*)\z}) {
+        $prefix = lc($1) . '/';
+        $rest   = $2;
+    } elsif ($abs =~ m{\A/(.*)\z}) {
+        $prefix = '/';
+        $rest   = $1;
+    } else {
+        return (0, 'not_absolute');
+    }
+
+    # The filesystem root itself must be verifiable.
+    return (0, 'not_verifiable') unless -e $prefix && -d $prefix;
+    return (0, 'symlink') if -l $prefix;
+
+    my @parts = grep { length } split m{/}, $rest;
+    my $cur = $prefix;
+    for my $part (@parts) {
+        # $prefix ('/' or 'C:/') already ends with a separator.
+        $cur = ($cur =~ m{/$}) ? "$cur$part" : "$cur/$part";
+        return (0, 'not_found') unless -e $cur;
+        return (0, 'not_directory') unless -d $cur;
+        return (0, 'symlink') if -l $cur;
+    }
+
+    return (1, 'ok');
+}
+
 sub extract_tool_name {
     my ($event) = @_;
     return '' unless ref($event) eq 'HASH';

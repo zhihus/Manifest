@@ -462,4 +462,26 @@ case "$OSTYPE" in
     ;;
 esac
 
+# --- 29. project root must itself be safe ---
+# Normal root: allowed (explicit)
+PROJ_OK="$TMP/okroot"; mkdir -p "$PROJ_OK"
+issue "$PROJ_OK" sess_OK
+t_allow "normal project root" "$PROJ_OK" "$(ev_write sess_OK "$PROJ_OK/a.txt")"
+
+# Project root is a symlink/reparse point to another directory: deny
+REAL_LR="$TMP/realroot"; mkdir -p "$REAL_LR"
+PROJ_LR="$TMP/linkroot"
+make_symlink "$PROJ_LR" "$REAL_LR" \
+  || { echo "FAIL: cannot create root symlink for test (environment limitation?)"; fails=$((fails+1)); }
+issue "$PROJ_LR" sess_LR
+t_deny "symlinked project root" "$PROJ_LR" "$(ev_write sess_LR "$PROJ_LR/a.txt")"
+
+# A parent directory of the project is a symlink/reparse point: deny
+PROJ_PS="$TMP/parent_link/realproj"
+mkdir -p "$TMP/real_parent/realproj"
+make_symlink "$TMP/parent_link" "$TMP/real_parent" \
+  || { echo "FAIL: cannot create parent symlink for test (environment limitation?)"; fails=$((fails+1)); }
+issue "$PROJ_PS" sess_PS
+t_deny "symlinked parent of project" "$PROJ_PS" "$(ev_write sess_PS "$PROJ_PS/a.txt")"
+
 if [[ $fails -eq 0 ]]; then echo "OK: all task-write-gate tests passed"; else echo "FAILED: $fails test(s) failed"; exit 1; fi

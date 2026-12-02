@@ -101,10 +101,26 @@ allow() if $class eq 'readonly';
 # currently held without ever seeing the Todoing token. Any state that is
 # present but cannot be confirmed is treated as unconfirmable (fail closed).
 # ---------------------------------------------------------------------------
+# Verify the project root itself before any comparison: every existing
+# component from the filesystem root down to the project root must be safe.
+# An unsafe or unverifiable root is an unconfirmable state (fail closed).
+my $root_unverifiable = 0;
+my $root_reason = '';
+if (length $project) {
+    my ($rok, $rwhy) = Manifest::TaskWriteGate::verify_project_root($project);
+    unless ($rok) {
+        $root_unverifiable = 1;
+        $root_reason = $rwhy;
+    }
+}
+
 my ($active, $why) = (0, 'no_capability');
 my $unconfirmable = 0;
 if (!length $project) {
     $why = 'project_unresolved';
+    $unconfirmable = 1;
+} elsif ($root_unverifiable) {
+    $why = "project_unsafe:$root_reason";
     $unconfirmable = 1;
 } elsif (!length $session) {
     $why = 'session_missing';
