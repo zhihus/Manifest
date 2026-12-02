@@ -100,6 +100,94 @@ sub canonical_path {
     return $abs;
 }
 
+# _normalize_lexical(ABS_PATH) -> normalized path (string-level collapse of
+# '.', '..' and duplicate separators). Must not follow symlinks: callers that
+# need the real path must use -l checks afterwards.
+sub _normalize_lexical {
+    my ($abs) = @_;
+    return '' unless defined $abs && length $abs;
+    $abs =~ s{\\}{/}g;
+    my $prefix = '';
+    if ($abs =~ m{\A([A-Za-z]:)/}) {
+        $prefix = lc($1) . '/';
+        $abs    = substr($abs, 3);
+    } elsif ($abs =~ m{\A/}) {
+        $prefix = '/';
+        $abs    = substr($abs, 1);
+    } else {
+        # Relative input (should not reach here; keep as-is).
+        $prefix = '';
+    }
+    my @out;
+    for my $part (split m{/}, $abs) {
+        next if $part eq '' || $part eq '.';
+        if ($part eq '..') {
+            pop @out;
+            next;
+        }
+        push @out, $part;
+    }
+    my $result = $prefix . (@out ? join('/', @out) : '');
+    $result =~ s{/\z}{} unless $result eq '/' || $result =~ m{\A[A-Za-z]:/\z};
+    $result = lc $result if _is_windows();
+    return $result;
+}
+
+# resolve_target_path(PROJECT_CANON, TARGET) -> normalized absolute path or ''
+# Handles both absolute targets and relative ones (resolved against the project
+# root, never the process CWD). Separator-agnostic.
+sub resolve_target_path {
+    my ($project_canon, $target) = @_;
+    return '' unless defined $project_canon && length $project_canon;
+    return '' unless defined $target && length $target;
+    my $raw = $target;
+    $raw =~ s{\\}{/}g;
+    my $abs;
+    if ($raw =~ m{\A[A-Za-z]:/}) {
+        $abs = $raw;                          # absolute, Windows drive letter
+    } elsif ($raw =~ m{\A/}) {
+        $abs = $raw;                          # absolute, POSIX style
+    } elsif ($raw =~ m{\A[A-Za-z]:}) {
+        # Drive-relative like "C:foo" — treat as absolute under the drive root
+        # of the current directory's drive is unsafe; treat as relative.
+        $abs = "$project_canon/$raw";
+    } else {
+        $abs = "$project_canon/$raw";         # relative to the project root
+    }
+    return _normalize_lexical($abs);
+}
+
+# target_within_project(PROJECT_CANON, ABS_NORMALIZED) -> 1|0
+sub target_within_project {
+    my ($project_canon, $abs) = @_;
+    return 0 unless defined $project_canon && length $project_canon;
+    return 0 unless defined $abs && length $abs;
+    return 1 if $abs eq $project_canon;
+    return 1 if index($abs, "$project_canon/") == 0;
+    return 0;
+}
+
+# target_components_safe(PROJECT_CANON, ABS_NORMALIZED) -> (ok, reason)
+# Walks every component of the resolved target path from the project root and
+# rejects anything that is a symbolic link (or, on Windows, a reparse point
+# visible through the POSIX stat layer). The missing leaf is allowed only if
+# every ancestor is safe; the leaf itself is checked whenever it exists.
+sub target_components_safe {
+    my ($project_canon, $abs) = @_;
+    return (0, 'outside_project') unless target_within_project($project_canon, $abs);
+    my $rel = substr($abs, length($project_canon));
+    $rel =~ s{\A/}{};
+    my $cur = $project_canon;
+    for my $part (split m{/}, $rel) {
+        next if $part eq '';
+        $cur = "$cur/$part";
+        if (-l $cur) {
+            return (0, 'symlink');
+        }
+    }
+    return (1, 'ok');
+}
+
 # random_key_hex() -> 64 hex chars
 # Best-effort cryptographic randomness for the local HMAC key. Prefers the OS
 # entropy device; falls back to a SHA-256 mix of several entropy sources. The
@@ -297,14 +385,13 @@ sub is_protected_target {
     }
 
     # Path-based protection: resolve the target and test containment.
-    my $canon = canonical_path($target);
-    if (defined $project_canon && length $project_canon) {
-        my $proj = $project_canon;
-        for my $sub (@PROTECTED_SUBPATHS) {
-            my $full = canonical_path("$proj/$sub");
-            return 1 if $canon eq $full;
-            return 1 if index($canon, "$full/") == 0;
-        }
+    my $canon = resolve_target_path($project_canon, $target);
+    return 0 unless length $canon;
+    my $proj = $project_canon;
+    for my $sub (@PROTECTED_SUBPATHS) {
+        my $full = _normalize_lexical("$proj/$sub");
+        return 1 if $canon eq $full;
+        return 1 if index($canon, "$full/") == 0;
     }
     return 0;
 }

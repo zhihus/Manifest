@@ -175,13 +175,26 @@ if ($class eq 'write') {
     unless ($active) {
         deny("task write gate: Write/Edit requires a valid task authorization (reason: $why)");
     }
-    # Target verification. The target must be resolvable and must not be
-    # protected control state; an unverifiable target fails closed.
+    # Target verification. The target must resolve inside the authorized project,
+    # must not traverse symlinks (each component is checked, leaf included when it
+    # exists), and must not be protected control state. Any unverifiable target
+    # fails closed.
     my @targets = Manifest::TaskWriteGate::extract_target_paths($event);
     unless (@targets) {
         deny('task write gate: cannot verify the write target from the event payload');
     }
     for my $t (@targets) {
+        my $abs = Manifest::TaskWriteGate::resolve_target_path($project, $t);
+        unless (length $abs) {
+            deny("task write gate: cannot resolve the write target: $t");
+        }
+        unless (Manifest::TaskWriteGate::target_within_project($project, $abs)) {
+            deny("task write gate: target is outside the project: $t");
+        }
+        my ($sok, $swhy) = Manifest::TaskWriteGate::target_components_safe($project, $abs);
+        unless ($sok) {
+            deny("task write gate: target path is unsafe ($swhy): $t");
+        }
         if (Manifest::TaskWriteGate::is_protected_target($project, $t)) {
             deny("task write gate: target is protected control state: $t");
         }

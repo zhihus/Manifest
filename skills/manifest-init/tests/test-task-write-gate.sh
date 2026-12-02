@@ -389,4 +389,77 @@ echo "$out" | grep -q '"added":\[\]' \
 grep -q 'task_write_gate' "$DEP/.zcode/config.json" 2>/dev/null \
   && { echo "FAIL uneffective hook still registered"; fails=$((fails+1)); } || true
 
+# --- 26. writes inside the project are allowed; outside are denied ---
+PROJ_INS="$TMP/inside"; mkdir -p "$PROJ_INS/src"
+issue "$PROJ_INS" sess_INS
+t_allow "inside existing dir" "$PROJ_INS" "$(ev_write sess_INS "$PROJ_INS/src/main.c")"
+t_allow "inside project root" "$PROJ_INS" "$(ev_write sess_INS "$PROJ_INS/a.txt")"
+OUTSIDE="$TMP/outside-secret.txt"
+t_deny  "absolute path outside project" "$PROJ_INS" "$(ev_write sess_INS "$OUTSIDE")"
+t_deny  ".. traversal outside project" "$PROJ_INS" "$(ev_write sess_INS "$PROJ_INS/../outside-secret.txt")"
+t_deny  "nested .. traversal outside" "$PROJ_INS" "$(ev_write sess_INS "$PROJ_INS/sub/../../outside-secret.txt")"
+mkdir -p "$TMP/inside2"
+t_deny  "sibling project prefix" "$PROJ_INS" "$(ev_write sess_INS "$TMP/inside2/evil.txt")"
+t_deny  "relative path outside project" "$PROJ_INS" "$(ev_write sess_INS "../outside-secret.txt")"
+
+# --- 27. symlink components are denied ---
+make_symlink(){  # LINK TARGET (file) or LINK DIR (dir)
+  local link="$1" target="$2"
+  case "$OSTYPE" in
+    msys*|cygwin*|mingw*)
+      # Windows: create junctions/symlinks via cmd's mklink (coreutils ln -s is
+      # silently a no-op-copy on this platform). Paths with spaces are not
+      # supported by the mklink path here; Temporary dir here has none.
+      local wlink wtarget
+      wlink=$(cygpath -w "$link"); wtarget=$(cygpath -w "$target")
+      if [ -d "$target" ]; then
+        cmd //c "mklink /J $wlink $wtarget" >/dev/null 2>&1
+      else
+        cmd //c "mklink $wlink $wtarget" >/dev/null 2>&1
+      fi
+      ;;
+    *)
+      ln -s "$target" "$link"
+      ;;
+  esac
+  perl -e 'exit(-l $ARGV[0] ? 0 : 1)' "$link"
+}
+
+PROJ_SY2="$TMP/sym2"; mkdir -p "$PROJ_SY2"
+issue "$PROJ_SY2" sess_SY2
+mkdir -p "$TMP/elsewhere2"
+echo data >"$TMP/elsewhere2/outside.txt"
+make_symlink "$PROJ_SY2/link.txt" "$TMP/elsewhere2/outside.txt" \
+  || { echo "FAIL: cannot create symlink for test (environment limitation?)"; fails=$((fails+1)); }
+t_deny "symlink to outside file" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/link.txt")"
+make_symlink "$PROJ_SY2/evil.yaml" "$TMP/elsewhere2/manifest.yaml" \
+  || { echo "FAIL: cannot create symlink for test (environment limitation?)"; fails=$((fails+1)); }
+t_deny "symlink to outside manifest.yaml" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/evil.yaml")"
+mkdir -p "$PROJ_SY2/real"
+make_symlink "$PROJ_SY2/link-dir" "$PROJ_SY2/real" \
+  || { echo "FAIL: cannot create dir symlink for test (environment limitation?)"; fails=$((fails+1)); }
+t_deny "symlinked directory component" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/link-dir/file.txt")"
+t_allow "plain file inside project" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/real/plain.txt")"
+
+# JSON-safe event builder (for paths with backslashes/special chars)
+ev_write_json(){  # SESSION PATH
+  perl -MJSON::PP -e 'print JSON::PP->new->canonical(1)->encode({hookEventName=>"PreToolUse",toolName=>"Write",sessionId=>$ARGV[0],toolInput=>{file_path=>$ARGV[1],content=>"x"}})' "$1" "$2"
+}
+
+# --- 28. Windows/Linux path-separator robustness ---
+PROJ_SEP="$TMP/sep"; mkdir -p "$PROJ_SEP"
+case "$OSTYPE" in
+  msys*|cygwin*|mingw*)
+    # Native paths with backslashes and drive letter (one consistent Windows notation)
+    win_proj=$(cygpath -w "$PROJ_SEP")
+    issue "$win_proj" sess_SEP
+    t_deny "backslash absolute outside" "$win_proj" "$(ev_write_json sess_SEP "$win_proj\\..\\outside-sep.txt")"
+    t_allow "backslash absolute inside" "$win_proj" "$(ev_write_json sess_SEP "$win_proj\\inside-sep.txt")"
+    ;;
+  *)
+    issue "$PROJ_SEP" sess_SEP
+    t_allow "forward slash inside" "$PROJ_SEP" "$(ev_write_json sess_SEP "$PROJ_SEP/inside-sep.txt")"
+    ;;
+esac
+
 if [[ $fails -eq 0 ]]; then echo "OK: all task-write-gate tests passed"; else echo "FAILED: $fails test(s) failed"; exit 1; fi

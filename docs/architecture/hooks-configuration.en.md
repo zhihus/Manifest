@@ -212,6 +212,14 @@ restrictions with the same rights. Deferred security hardening is listed in
   `.zcode/task-write-gate/**`) is denied even with a valid capability;
 - `Bash` is denied while an authorization is active; outside an active
   authorization, ordinary `Bash` work is unaffected;
+- writes are confined to the authorized project root: absolute and relative
+  paths are normalized (collapse of `.`/`..` and duplicate separators, `/` vs `\`
+  separators), and any path leading outside the project — via `..`, a relative
+  escape or a sibling prefix — is denied;
+- the target path is verified component by component (existing parent
+  directories and the final file): a symlink/reparse point leading outside the
+  project or to a protected file denies the write; if a component cannot be
+  verified reliably, the decision is a denial (fail closed);
 - unconfirmed tools (`Agent`/`Task`, `mcp__*`) are denied while an authorization
   is active;
 - read-only tools are never blocked;
