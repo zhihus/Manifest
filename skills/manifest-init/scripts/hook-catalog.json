@@ -3,6 +3,10 @@
     "handler": "manifest_config_write_guard.pl",
     "contract": "deny"
   },
+  "write_guard/task_write_gate": {
+    "handler": "task_write_gate.pl",
+    "contract": "deny"
+  },
   "session/project_context": {
     "handler": "project_context.pl",
     "contract": "allow"

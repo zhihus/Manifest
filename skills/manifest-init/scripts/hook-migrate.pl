@@ -14,8 +14,8 @@
 #      without writing anything.
 #   2. If a top-level `hooks:` section already exists, ABORT
 #      (HOOKS_ALREADY_PRESENT) — migration is idempotent, never double-migrates.
-#   3. Append a safe default `hooks:` policy (all disabled) at the end of the
-#      file. The exact policy is a clearly-marked placeholder pending approval.
+#   3. Append a default `hooks:` policy (Manifest write gate enabled) at the end
+#      of the file.
 #   4. Recompute and write the checksum to match the new file content.
 #
 # Preservation: every pre-existing byte is kept. The only changes are the
@@ -117,21 +117,40 @@ if ($raw !~ /^format_version:\s*1\s*(#.*)?$/m) {
 }
 
 # ---------------------------------------------------------------------------
-# 4. Build the safe default `hooks:` policy.
-#    All switches are false: the installer never infers or silently enables a
-#    hook. The exact policy is a placeholder pending user approval.
+# 4. Build the default `hooks:` policy for an explicit migration.
+#    The migration is an explicit user request, so the Manifest write gate is
+#    enabled by default: the `write_guard` group and `task_write_gate` are
+#    enabled, together with `session/project_context` (the dependency) and the
+#    existing `manifest_config_write_guard`. Individual switches remain
+#    independent and may be disabled afterwards; migration never touches a
+#    project that already has a `hooks:` section (step 2).
 # ---------------------------------------------------------------------------
 my $section = <<"SECTION";
 hooks:
-  # default policy: pending approval
+  # default policy: Manifest write gate (see docs/architecture/hooks-configuration.ru.md)
   groups:
     session:
-      enabled: false
+      enabled: true
       hooks:
         project_context:
-          enabled: false
+          enabled: true
           event: SessionStart
           depends_on: []
+    write_guard:
+      enabled: true
+      hooks:
+        manifest_config_write_guard:
+          enabled: true
+          event: PreToolUse
+          matcher: "Write|Edit"
+          on_error: deny
+          depends_on: [session/project_context]
+        task_write_gate:
+          enabled: true
+          event: PreToolUse
+          matcher: "Write|Edit|ApplyPatch|Bash|Agent|Task|mcp__.+"
+          on_error: deny
+          depends_on: [session/project_context]
 SECTION
 
 # Ensure the existing content ends with a newline so the appended section
