@@ -185,3 +185,102 @@ Architecture acceptance criteria:
 - installation does not affect foreign hooks;
 - failures of blocking checks do not permit prohibited operations;
 - behavior is confirmed by automated tests and verification in ZCode.
+
+## 11. Implemented Task Write Gate (first version)
+
+The Task Write Gate is a practical mechanism for controlling an agent's standard
+operations, not an OS security boundary. It restricts `Write`/`Edit` and `Bash`,
+but it does **not** protect against a process that deliberately bypasses OS
+restrictions with the same rights. Deferred security hardening is listed in
+`design.md` (section "Future security hardening").
+
+### 11.1 Composition
+
+- handler `write_guard/task_write_gate` (`hook-dispatch/task_write_gate.pl`) —
+  blocking `PreToolUse` (`onError: deny`);
+- shared library `hook-dispatch/task_write_gate_lib.pl` (deployed alongside the
+  handlers by the synchronizer);
+- Orchestrator tool `scripts/capability.pl`
+  (`issue` / `renew` / `revoke` / `status` / `ensure-key`).
+
+### 11.2 Policy
+
+- `Write` / `Edit` / `ApplyPatch` are permitted only with a valid capability
+  bound to the project, the session and the task;
+- protected control state (`.manifest/settings.yaml`, `.manifest/manifest.yaml`
+  and their control files, `.zcode/config.json`, `.zcode/hooks/**`,
+  `.zcode/task-write-gate/**`) is denied even with a valid capability;
+- `Bash` is denied while an authorization is active; outside an active
+  authorization, ordinary `Bash` work is unaffected;
+- writes are confined to the authorized project root: absolute and relative
+  paths are normalized (collapse of `.`/`..` and duplicate separators, `/` vs `\`
+  separators), and any path leading outside the project — via `..`, a relative
+  escape or a sibling prefix — is denied;
+- the project root is verified separately: every existing component from the
+  filesystem root down to the root (inclusive) must be a plain directory, not a
+  symlink/reparse point; confirmed detection in the current Windows/MSYS
+  environment covers regular symlinks (file and directory) and junctions (via
+  `mklink /J`), all detected through `perl -l`; other reparse point types (volume
+  mount points, object-ID links, etc.) are not verified and must not be treated
+  as supported; an unverifiable or unsafe root denies writes (fail closed), the
+  same as a capability mismatch;
+- the target path is verified component by component (existing parent
+  directories and the final file): a symlink/reparse point (confirmed types —
+  regular symlinks and junctions) leading outside the project or to a protected
+  file denies the write; if a component cannot be verified reliably, the decision
+  is a denial (fail closed);
+- unconfirmed tools (`Agent`/`Task`, `mcp__*`) are denied while an authorization
+  is active;
+- read-only tools are never blocked;
+- any mismatch, error, expiry, corruption or missing state fails closed.
+
+### 11.3 Storage and trust
+
+Project storage (the `.zcode/` directory is excluded from Git):
+
+- `.zcode/task-write-gate/key` — local HMAC key (permissions 0600);
+- `.zcode/task-write-gate/caps/<session>.json` — capability document;
+- `.zcode/task-write-gate/lock-state/<session>.json` — non-secret lock-state
+  sidecar (v1): fencing generation, task, lock owner, expected
+  `lock_expires_at` and `lock_confirmed_at`. The sidecar contains no Todoing
+  token.
+
+The trust model is **cooperative**: the signature (HMAC) provides tamper-evidence
+within the workflow, but does not isolate the key or the issuance operation from
+processes with the same OS rights. The Todoing `lock_token` remains exclusively
+with the Orchestrator and is not passed to `capability.pl`, the handler, the
+sidecar, capability files, logs or child-process arguments.
+
+### 11.4 Capability lifecycle
+
+- **Issue (`issue`)** — only after lock confirmation (lock acquired): the
+  capability is written atomically together with the lock-state sidecar; TTL
+  never exceeds the remaining lock lifetime. If a previous capability exists,
+  it is revoked before the new one is written (`previous_capability_revoked`).
+- **Renew (`renew`)** — only after a successful heartbeat: requires
+  `--heartbeat-ok-at` (not in the future, not later than `lock_expires_at`,
+  newer than the existing capability); the fencing generation and
+  `lock_expires_at` must match the sidecar and the existing capability; the
+  task and owner are inherited from the existing capability (an explicit
+  mismatch is an abort); TTL never exceeds the remaining lock lifetime.
+- **Revoke (`revoke`)** — on lock loss, heartbeat error, task completion or
+  cancellation, or session end: `--reason lock-loss|heartbeat-error|
+  task-terminal|task-cancelled|session-end` (default `unspecified`). Both the
+  capability and the sidecar are removed.
+- **Fencing-generation change** — the old capability must not remain valid:
+  issuing the new capability revokes the previous capability and its sidecar;
+  even if the old capability is restored manually, the handler rejects it as
+  inconsistent with the sidecar (fail closed).
+- The handler never receives the `lock_token`: it confirms the lock state
+  through the capability and the validated sidecar (matching project/session,
+  compatible fencing generation, task, owner, `lock_expires_at`,
+  `lock_confirmed_at`). Any mismatch, corruption or inability to confirm is a
+  denial.
+
+### 11.5 Boundaries of the first version
+
+Without an active authorization, `Write`/`Edit` is denied while `Bash` is
+allowed: an intentional boundary of the first version (see `design.md`).
+Protection against deliberate OS circumvention, a distinct principal for the
+signing broker, and complete subagent/MCP coverage are deferred to the security
+hardening stage and are not implemented in this version.

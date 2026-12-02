@@ -53,17 +53,17 @@ cp "$TMP/explicit/.manifest/manifest.yaml" "$TMP/explicit-before.yaml"
 out=$(run "$TMP/explicit") || { echo "FAIL explicit exit"; fails=$((fails+1)); }
 echo "$out" | grep -q '"status":"migrated"' || { echo "FAIL explicit status"; fails=$((fails+1)); }
 echo "$out" | grep -q '"checksum_updated":true' || { echo "FAIL explicit checksum_updated"; fails=$((fails+1)); }
-# hooks section present with the placeholder policy, all disabled
+# hooks section present with the default write-gate policy
 grep -q '^hooks:$' "$TMP/explicit/.manifest/manifest.yaml" || { echo "FAIL explicit hooks section"; fails=$((fails+1)); }
-grep -q 'default policy: pending approval' "$TMP/explicit/.manifest/manifest.yaml" || { echo "FAIL explicit placeholder comment"; fails=$((fails+1)); }
+grep -q 'default policy: Manifest write gate' "$TMP/explicit/.manifest/manifest.yaml" || { echo "FAIL explicit policy comment"; fails=$((fails+1)); }
 grep -q '^    session:$' "$TMP/explicit/.manifest/manifest.yaml" || { echo "FAIL explicit session group"; fails=$((fails+1)); }
-grep -A1 '^    session:$' "$TMP/explicit/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL explicit group disabled"; fails=$((fails+1)); }
-grep -A1 '^        project_context:$' "$TMP/explicit/.manifest/manifest.yaml" | grep -q 'enabled: false' || { echo "FAIL explicit hook disabled"; fails=$((fails+1)); }
+grep -A1 '^    session:$' "$TMP/explicit/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL explicit session group not enabled"; fails=$((fails+1)); }
+grep -A1 '^        project_context:$' "$TMP/explicit/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL explicit project_context not enabled"; fails=$((fails+1)); }
 grep -q 'event: SessionStart' "$TMP/explicit/.manifest/manifest.yaml" || { echo "FAIL explicit hook event"; fails=$((fails+1)); }
-# no hook is enabled anywhere in the added section
-if grep -Eq 'enabled: true' "$TMP/explicit/.manifest/manifest.yaml"; then
-  echo "FAIL explicit a hook is enabled"; fails=$((fails+1))
-fi
+# the write gate is enabled by default (spec: write_guard group + task_write_gate)
+grep -q '^    write_guard:$' "$TMP/explicit/.manifest/manifest.yaml" || { echo "FAIL explicit write_guard group missing"; fails=$((fails+1)); }
+grep -A1 '^    write_guard:$' "$TMP/explicit/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL explicit write_guard group not enabled"; fails=$((fails+1)); }
+grep -A1 '^        task_write_gate:$' "$TMP/explicit/.manifest/manifest.yaml" | grep -q 'enabled: true' || { echo "FAIL explicit task_write_gate not enabled"; fails=$((fails+1)); }
 # 5. Preservation: every pre-existing line survives (diff shows only additions)
 if diff "$TMP/explicit-before.yaml" "$TMP/explicit/.manifest/manifest.yaml" | grep -q '^<'; then
   echo "FAIL explicit pre-existing line removed/changed"; fails=$((fails+1))

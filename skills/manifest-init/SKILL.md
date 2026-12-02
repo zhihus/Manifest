@@ -64,6 +64,7 @@ Use this mode when the project is already connected and the user asks to prepare
 
 - Installer: scripts/install.sh
 - Hook runtime: scripts/manifest-hook-dispatch.pl, scripts/hook-dispatch/, scripts/hook-catalog.json, scripts/hook-sync.pl, scripts/hook-validate.pl, scripts/hook-migrate.pl
+- Orchestrator capability issuer: scripts/capability.pl (issue/renew/revoke/status/ensure-key for the Task Write Gate; the Main Orchestrator is the only operator; never receives or stores the Todoing lock token)
 - Templates: templates/
 - Todoing bootstrap contract: references/todoing-bootstrap.md
 - Integrated runtime workflow: references/todoing-agent-workflow.md

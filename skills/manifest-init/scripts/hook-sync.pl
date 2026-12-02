@@ -656,6 +656,30 @@ sub deploy_dispatcher {
     my $handler_dst = "$hooks_dir/hook-dispatch";
     deploy_approved_handlers($handler_src, $handler_dst, \@approved_handlers)
         or abort(['DEPLOY_FAILED: cannot deploy approved handlers to ' . $handler_dst]);
+
+    # Deploy shared runtime support files: modules required by handlers that are
+    # not themselves catalog entries. Handlers load them with a relative
+    # require() from their own directory, so they must sit beside the handlers.
+    # The list is fixed and small; a missing source is not fatal here (older
+    # deployments simply lack the module), but a present-but-unwritable
+    # destination aborts.
+    my @support_files = qw(task_write_gate_lib.pl);
+    for my $sup (@support_files) {
+        my $src = "$handler_src/$sup";
+        next unless -f $src;
+        my $dst = "$handler_dst/$sup";
+        my $content = read_file($src);
+        abort(['DEPLOY_FAILED: cannot read ' . $src]) unless defined $content;
+        $content =~ s/\r\n/\n/g;
+        if (-f $dst) {
+            my $existing = read_file($dst);
+            next if defined $existing && $existing eq $content;
+            unlink $dst or abort(['DEPLOY_FAILED: cannot replace ' . $dst]);
+        }
+        open(my $fh, '>:raw', $dst) or abort(['DEPLOY_FAILED: cannot write ' . $dst]);
+        print {$fh} $content or abort(['DEPLOY_FAILED: cannot write ' . $dst]);
+        close $fh or abort(['DEPLOY_FAILED: cannot write ' . $dst]);
+    }
 }
 
 sub read_file {
