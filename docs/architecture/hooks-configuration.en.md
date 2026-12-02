@@ -218,12 +218,17 @@ restrictions with the same rights. Deferred security hardening is listed in
   escape or a sibling prefix — is denied;
 - the project root is verified separately: every existing component from the
   filesystem root down to the root (inclusive) must be a plain directory, not a
-  symlink/reparse point; an unverifiable or unsafe root denies writes
-  (fail closed), the same as a capability mismatch;
+  symlink/reparse point; confirmed detection in the current Windows/MSYS
+  environment covers regular symlinks (file and directory) and junctions (via
+  `mklink /J`), all detected through `perl -l`; other reparse point types (volume
+  mount points, object-ID links, etc.) are not verified and must not be treated
+  as supported; an unverifiable or unsafe root denies writes (fail closed), the
+  same as a capability mismatch;
 - the target path is verified component by component (existing parent
-  directories and the final file): a symlink/reparse point leading outside the
-  project or to a protected file denies the write; if a component cannot be
-  verified reliably, the decision is a denial (fail closed);
+  directories and the final file): a symlink/reparse point (confirmed types —
+  regular symlinks and junctions) leading outside the project or to a protected
+  file denies the write; if a component cannot be verified reliably, the decision
+  is a denial (fail closed);
 - unconfirmed tools (`Agent`/`Task`, `mcp__*`) are denied while an authorization
   is active;
 - read-only tools are never blocked;

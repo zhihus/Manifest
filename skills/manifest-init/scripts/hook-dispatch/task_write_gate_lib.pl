@@ -170,8 +170,11 @@ sub target_within_project {
 # target_components_safe(PROJECT_CANON, ABS_NORMALIZED) -> (ok, reason)
 # Walks every component of the resolved target path from the project root and
 # rejects anything that is a symbolic link (or, on Windows, a reparse point
-# visible through the POSIX stat layer). The missing leaf is allowed only if
-# every ancestor is safe; the leaf itself is checked whenever it exists.
+# visible through the POSIX stat layer). Confirmed detection in the current
+# Windows/MSYS environment: regular symlinks (file and directory) and junctions
+# (mklink /J). Other reparse point types are not verified and not supported.
+# The missing leaf is allowed only if every ancestor is safe; the leaf itself
+# is checked whenever it exists.
 sub target_components_safe {
     my ($project_canon, $abs) = @_;
     return (0, 'outside_project') unless target_within_project($project_canon, $abs);
@@ -281,9 +284,11 @@ sub resolve_project_root {
 # verify_project_root(PROJECT_CANON) -> (ok, reason)
 # Walks every existing component of the project root from the filesystem root
 # down, rejecting any component that is a symbolic link or reparse point.
-# A component that is missing, unreadable or not a directory cannot be
-# verified and is a denial. Callers must not trust the project root until
-# this returns ok.
+# Confirmed detection in the current Windows/MSYS environment: regular symlinks
+# (file and directory) and junctions (mklink /J); other reparse point types are
+# not verified and not supported. A component that is missing, unreadable or
+# not a directory cannot be verified and is a denial. Callers must not trust
+# the project root until this returns ok.
 sub verify_project_root {
     my ($project_canon) = @_;
     return (0, 'missing') unless defined $project_canon && length $project_canon;

@@ -46,6 +46,13 @@ t_deny(){    # LABEL PROJECT EVENT_JSON
   if [[ "$GATE_OUT" != *"$DENY"* ]]; then echo "FAIL $1: expected deny, got [$GATE_OUT]"; fails=$((fails+1)); fi
 }
 
+# t_deny_reason LABEL PROJECT EVENT_JSON REASON — deny must carry the given reason
+t_deny_reason(){
+  run_gate "$2" "$3"
+  if [[ $GATE_RC -ne 0 ]]; then echo "FAIL $1: rc=$GATE_RC (want 0 protocol deny)"; fails=$((fails+1)); return; fi
+  if [[ "$GATE_OUT" != *"$DENY"* || "$GATE_OUT" != *"$4"* ]]; then echo "FAIL $1: expected deny with reason [$4], got [$GATE_OUT]"; fails=$((fails+1)); fi
+}
+
 # issue PROJECT SESSION [extra args...] — valid lifecycle args by default
 issue(){     # PROJECT SESSION [extra args...]
   local p="$1" s="$2"; shift 2
@@ -431,14 +438,14 @@ mkdir -p "$TMP/elsewhere2"
 echo data >"$TMP/elsewhere2/outside.txt"
 make_symlink "$PROJ_SY2/link.txt" "$TMP/elsewhere2/outside.txt" \
   || { echo "FAIL: cannot create symlink for test (environment limitation?)"; fails=$((fails+1)); }
-t_deny "symlink to outside file" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/link.txt")"
+t_deny_reason "symlink to outside file" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/link.txt")" "symlink"
 make_symlink "$PROJ_SY2/evil.yaml" "$TMP/elsewhere2/manifest.yaml" \
   || { echo "FAIL: cannot create symlink for test (environment limitation?)"; fails=$((fails+1)); }
-t_deny "symlink to outside manifest.yaml" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/evil.yaml")"
+t_deny_reason "symlink to outside manifest.yaml" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/evil.yaml")" "symlink"
 mkdir -p "$PROJ_SY2/real"
 make_symlink "$PROJ_SY2/link-dir" "$PROJ_SY2/real" \
   || { echo "FAIL: cannot create dir symlink for test (environment limitation?)"; fails=$((fails+1)); }
-t_deny "symlinked directory component" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/link-dir/file.txt")"
+t_deny_reason "symlinked directory component" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/link-dir/file.txt")" "symlink"
 t_allow "plain file inside project" "$PROJ_SY2" "$(ev_write sess_SY2 "$PROJ_SY2/real/plain.txt")"
 
 # JSON-safe event builder (for paths with backslashes/special chars)
@@ -468,20 +475,21 @@ PROJ_OK="$TMP/okroot"; mkdir -p "$PROJ_OK"
 issue "$PROJ_OK" sess_OK
 t_allow "normal project root" "$PROJ_OK" "$(ev_write sess_OK "$PROJ_OK/a.txt")"
 
-# Project root is a symlink/reparse point to another directory: deny
+# Project root is a symlink/junction to another directory: deny
+# (confirmed types: regular symlinks and junctions in the current Windows/MSYS environment)
 REAL_LR="$TMP/realroot"; mkdir -p "$REAL_LR"
 PROJ_LR="$TMP/linkroot"
 make_symlink "$PROJ_LR" "$REAL_LR" \
   || { echo "FAIL: cannot create root symlink for test (environment limitation?)"; fails=$((fails+1)); }
 issue "$PROJ_LR" sess_LR
-t_deny "symlinked project root" "$PROJ_LR" "$(ev_write sess_LR "$PROJ_LR/a.txt")"
+t_deny_reason "symlinked project root" "$PROJ_LR" "$(ev_write sess_LR "$PROJ_LR/a.txt")" 'project_unsafe'
 
-# A parent directory of the project is a symlink/reparse point: deny
+# A parent directory of the project is a symlink/junction: deny
 PROJ_PS="$TMP/parent_link/realproj"
 mkdir -p "$TMP/real_parent/realproj"
 make_symlink "$TMP/parent_link" "$TMP/real_parent" \
   || { echo "FAIL: cannot create parent symlink for test (environment limitation?)"; fails=$((fails+1)); }
 issue "$PROJ_PS" sess_PS
-t_deny "symlinked parent of project" "$PROJ_PS" "$(ev_write sess_PS "$PROJ_PS/a.txt")"
+t_deny_reason "symlinked parent of project" "$PROJ_PS" "$(ev_write sess_PS "$PROJ_PS/a.txt")" 'project_unsafe'
 
 if [[ $fails -eq 0 ]]; then echo "OK: all task-write-gate tests passed"; else echo "FAILED: $fails test(s) failed"; exit 1; fi
