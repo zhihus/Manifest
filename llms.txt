@@ -30,7 +30,8 @@ Entry point: `AGENTS.md`
   translations.
   Historical decision records; do not delete.
 * `docs/plans/` — plan files (stored compressed; `.ru.md` is authoritative).
-* `skills/manifest-init/references/todoing-task-template.ru.md` — Todoing task body template (RU authoritative; EN translation beside it).
+* `skills/manifest-init/references/` — Todoing task template:
+  `todoing-task-template.ru.md` (RU authoritative; EN translation beside it).
 * `workflow/` — OpenSpec user–agent interaction process
   (roles, 7 steps, gates). Entry: `workflow/README.en.md`.
   Naming rules for files and directories:
