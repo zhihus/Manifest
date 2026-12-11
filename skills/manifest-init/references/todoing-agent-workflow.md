@@ -64,9 +64,12 @@ preparation; it is not permission to implement.
    by another owner's lock or cannot be verified, stop and resolve uncertainty;
    do not assume the task is absent.
 2. Create exactly one Todoing task for the independently meaningful user
-   outcome, in `backlog`. The title is the stable OpenSpec change directory ID;
-   the body contains goal, scope boundaries and acceptance criteria. Do not
-   create Todoing tasks for FR items, implementation steps or temporary checks.
+   outcome, in `backlog`. The title is the stable OpenSpec change directory ID.
+   The body MUST follow the five-section template in
+   `todoing-task-template.ru.md` (authoritative RU; `.en.md` is its translation).
+   Do not create Todoing tasks for FR items, implementation steps or temporary checks.
+   Creating the task does not authorize execution; only the user approves
+   `backlog → ready`.
 3. Create exactly one OpenSpec change under `openspec/changes/<change-id>/`,
    using the same ID as the Todoing task title. Prepare `proposal.md`,
    `spec.md`, optional `design.md`, and `tasks.md` according to
